@@ -18,6 +18,7 @@ N = 3
 STEPS = 6
 inboxes = [queue.Queue() for _ in range(N)]
 print_lock = threading.Lock()
+all_done = threading.Barrier(N)     # chờ cả 3 tiến trình gửi xong rồi mới nhận nốt, để không sót tin
 
 
 def log(text):
@@ -75,6 +76,7 @@ class Process(threading.Thread):
         for _ in range(STEPS):
             self.rng.choice([self.local_event, self.send, self.receive])()
             time.sleep(self.rng.uniform(0.01, 0.05))
+        all_done.wait()
         # nhận nốt các tin còn tồn đọng
         while not inboxes[self.pid].empty():
             self.receive()

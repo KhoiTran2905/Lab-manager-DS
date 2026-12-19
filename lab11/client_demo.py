@@ -71,7 +71,7 @@ def main():
     s, _, d = call("GET", "/api/v1/orders")
     show(s, d); expect("Không có token", s, 401)
     alice = login("alice", "alice123")
-    s, _, d = call("POST", "/api/v1/auth/login", body={"username": "alice", "password": "sai"})
+    s, _, d = call("POST", "/api/v1/auth/login", body={"username": "alice", "password": "sai mật khẩu"})
     show(s, d); expect("Sai mật khẩu", s, 401)
     head, payload, sig = alice.split(".")
     forged = svc.b64url(json.dumps({"sub": "alice", "role": "staff", "exp": 9999999999}).encode())

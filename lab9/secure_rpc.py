@@ -117,7 +117,7 @@ class KDC:
         a, b, r_a = msg["from"], msg["to"], msg["nonce"]
         k_ab = os.urandom(32)
         ticket = seal(self.keys[b], {"client": a, "k_ab": b64(k_ab)})
-        say(f"[KDC] Ticket_Bob Generated | Session Key K_AB Created.")
+        say("[KDC] Ticket_Bob Generated | Session Key K_AB Created.")
         return {"reply": seal(self.keys[a], {"nonce": r_a, "to": b, "k_ab": b64(k_ab), "ticket": ticket})}
 
 
@@ -199,7 +199,7 @@ class Alice:
         r = unseal(self.k_ab, self.bob.call({"type": "TICKET", "ticket": resp["ticket"],
                                              "challenge": seal(self.k_ab, {"nonce": r_a2})})["reply"])
         assert r["answer"] == r_a2 - 1, "Bob không chứng minh được có K_AB!"
-        say(f"[CLIENT] Bob trả R_A2-1 đúng -> Bob là thật. Gửi lại R_B-1.")
+        say("[CLIENT] Bob trả R_A2-1 đúng -> Bob là thật. Gửi lại R_B-1.")
         ok = self.bob.call({"type": "CHALLENGE_REPLY", "client": "Alice",
                             "body": seal(self.k_ab, {"answer": r["nonce"] - 1})})["ok"]
         if ok:

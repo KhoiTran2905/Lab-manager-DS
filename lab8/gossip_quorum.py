@@ -76,7 +76,7 @@ class Replica:
                 self.store.pop(msg["key"], None)
                 return {"ack": True}
             if t == "DUMP":
-                return {"store": self.store}
+                return {"store": dict(self.store)}
             if t == "PUSH_PULL":           # nhận dữ liệu của peer, trả dữ liệu của mình
                 mine = dict(self.store)
                 changed = self.merge(msg["store"])

@@ -8,7 +8,7 @@ const LATENCY_MS = Number(process.env.LATENCY_MS || 300);
 app.use(express.urlencoded({ extended: false }));
 
 // File tĩnh (validate.js) đặt TRƯỚC middleware delay để không bị cộng độ trễ
-app.use(express.static('public'));
+app.use(express.static(__dirname + '/public'));
 
 // Giả lập độ trễ mạng cho các request còn lại
 app.use((req, res, next) => setTimeout(next, LATENCY_MS));

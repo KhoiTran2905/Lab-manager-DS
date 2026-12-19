@@ -3,21 +3,22 @@
 Mỗi bài lab làm theo phần cuối slide trong thư mục tương ứng, chỉ giữ phần cốt lõi.
 Lab 1 dùng Node.js, lab 2–12 dùng Python 3.
 
+**Muốn chạy và hiểu nhanh từng bài: đọc [HUONG_DAN.md](HUONG_DAN.md).** File này chứa phần review và bài tập số chi tiết.
+
 **Thư viện cần cài:**
 - Lab 2–8, 12: không cần thư viện ngoài.
 - Lab 9, 10: `pip install cryptography` (AES).
 - Lab 11: `pip install flask`.
 
-Trên Windows, nếu tiếng Việt bị lỗi font, chạy `set PYTHONIOENCODING=utf-8` trước.
+Trên Windows, nếu tiếng Việt bị lỗi font, chạy `$env:PYTHONIOENCODING = "utf-8"` (PowerShell) trước.
 
 | Lab | Slide | Nội dung | Chạy |
 |---|---|---|---|
-| lab1 | Lect01 – Latency Hiding | Form đăng ký: kiểm tra ở server và ở client, đo chênh lệch | `cd lab1 && npm install && node server.js` rồi `node measure.js` (xem `lab1/README.md`) |
+| lab1 | Lect01 – Latency Hiding | Form đăng ký: kiểm tra ở server và ở client, đo chênh lệch | `node lab1/server.js` rồi `node lab1/measure.js` ở cửa sổ khác (cài một lần: `npm install` trong `lab1`) |
 | lab2 | Lect02 – Mini DHT | Vòng Chord 10 node trên TCP socket, finger table O(log N), đăng ký tên → địa chỉ, nhắn tin cho dịch vụ kể cả sau khi nó đổi port | `python lab2/mini_dht.py` |
 | lab3 | Lect03 – Logical Clock Simulator | 3 thread giao tiếp qua queue, Lamport + Vector clock, phát hiện sự kiện song song (`\|\|`) | `python lab3/logical_clocks.py` |
 | lab4 | Lect04 – Leader Election | Thuật toán Bully, 5 tiến trình dùng UDP socket, heartbeat, tắt leader P5 → bầu được P4 | `python lab4/bully_election.py` |
 | lab5 | Lect05 – 2PC Simulator | 1 Coordinator + 3 Participant trên TCP, ghi WAL ra `lab5/logs/`; Tx 101 bị abort vì P3 xung đột khóa; Tx 102 có P2 crash rồi khôi phục từ WAL | `python lab5/two_phase_commit.py` |
-| lab6 | Lect06 – Quorum (*) | N=5 bản sao, kiểm tra luật NR+NW>N và NW>N/2, so sánh cấu hình hợp lệ và không hợp lệ (đọc ra dữ liệu cũ) | `python lab6/quorum.py` |
 | lab7 | Lect07 – Session Proxy | Proxy giữ V_read / V_write, bảo đảm Monotonic Reads và Read-Your-Writes trên 3 server S1–S3 bị lệch nhau; xung đột ghi giải quyết bằng nhãn Lamport | `python lab7/session_proxy.py` |
 | lab8 | Lect08 – Gossip & Quorum | 5 replica TCP, quorum Gifford (NR, NW), gossip Push-Pull mỗi 2s, xóa bằng Tombstone, ghi trùng version phân thắng thua bằng ID client | `python lab8/gossip_quorum.py` (~10 giây) |
 | lab9 | Lect09 – Secure RPC & KDC | KDC + Alice + Bob qua TCP: Needham-Schroeder, AES-CBC, HMAC-SHA256, chống replay bằng nonce ở cả request và response | `python lab9/secure_rpc.py` |
@@ -25,7 +26,7 @@ Trên Windows, nếu tiếng Việt bị lỗi font, chạy `set PYTHONIOENCODIN
 | lab11 | Lect11 – RESTful Order Service & OpenAPI | Flask REST API `/api/v1/orders`, status code chuẩn, JWT Bearer, HATEOAS `_links`, file `openapi.yaml` | `python lab11/client_demo.py` (tự bật server và gọi thử) |
 | lab12 | Lect12 – DFS (NFS / HDFS) Simulator | 1 server + 3 client qua TCP: File Handle + VFS, cache Close-to-Open với TTL và mtime, chunk nhân bản 2x trên 3 thư mục DataNode | `python lab12/dfs_simulator.py` (~6 giây) |
 
-(*) Lect06 không có đề lab riêng (slide 39–40 là Cache Coherence và case study), nên lab6 lấy theo phần Quorum Systems.
+Không có lab6: Lect06 không có đề lab riêng (slide 39–40 là Cache Coherence và case study).
 
 **Mục lục:**
 - [Phần 1 – Review lab 1 → 9](#phần-1--review-lab-1--9)
@@ -36,7 +37,7 @@ Trên Windows, nếu tiếng Việt bị lỗi font, chạy `set PYTHONIOENCODIN
 
 ## Phần 1 – Review lab 1 → 9
 
-Đã chạy lại cả 9 lab và đọc lại toàn bộ code. Cả 9 đều chạy đúng, ra kết quả như mô tả.
+Đã chạy lại cả 8 lab (không có lab 6) và đọc lại toàn bộ code. Cả 8 đều chạy đúng, ra kết quả như mô tả.
 Mỗi bài dưới đây gồm: ý chính, cách làm, kết quả, và những điểm cần biết khi đi bảo vệ.
 Ba lỗi tìm thấy khi review lab 7, 8, 9 **đã được sửa trong code** (xem mục "Đã sửa sau review" của từng lab). Các "điểm còn thiếu" khác chỉ được ghi lại, chưa sửa.
 
@@ -78,17 +79,6 @@ Ba lỗi tìm thấy khi review lab 7, 8, 9 **đã được sửa trong code** (
   - Chưa mô phỏng trường hợp **coordinator crash**. Đây là điểm yếu lớn nhất của 2PC: participant ở trạng thái READY sẽ bị kẹt (blocking), và 3PC hoặc Paxos Commit sinh ra để giải quyết việc này.
   - Danh sách khóa không được lưu vào WAL.
   - Coordinator mặc định trả `GLOBAL_ABORT` khi không tìm thấy quyết định (presumed abort).
-
-### Lab 6 – Quorum (N=5)
-- **Ý chính:** hai luật của Gifford.
-  - `NR + NW > N`: mọi quorum đọc đều giao với quorum ghi, nên đọc luôn thấy bản mới.
-  - `NW > N/2`: hai quorum ghi luôn giao nhau, nên không có hai lần ghi xung đột cùng version.
-- **Kết quả:**
-  - (1, 5) và (3, 3) có 0 lần đọc cũ, kể cả khi 2 bản sao crash ở cấu hình (3, 3).
-  - (2, 2) không hợp lệ: 3/10 lần đọc ra dữ liệu cũ.
-- **Lưu ý:**
-  - Version mới bằng max version trong quorum ghi cộng 1. Cách này chỉ đúng khi `NW > N/2`. Với (2, 2), hai lần ghi có thể ra cùng version mà khác giá trị, nhưng demo chưa in ra trường hợp này.
-  - Lab 6 chạy trong bộ nhớ (không dùng socket) và trùng ý tưởng với lab 8. Lab 8 là bản đầy đủ hơn, có socket và gossip.
 
 ### Lab 7 – Client-Centric Session Proxy (`lab7/session_proxy.py`)
 

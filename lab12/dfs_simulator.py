@@ -163,8 +163,9 @@ class Server:
                 return {"data": data.decode(), "mtime": node["mtime"]}
             if op == "WRITE":
                 self.free_chunks(node["chunks"])
-                node["chunks"] = self.store(msg["data"].encode())
-                node["size"], node["mtime"] = len(msg["data"]), self.new_mtime()
+                data = msg["data"].encode()
+                node["chunks"] = self.store(data)
+                node["size"], node["mtime"] = len(data), self.new_mtime()
                 say(f"[SERVER] WRITE FileHandle {msg['fh']} by {who} -> {node['size']} bytes, "
                     f"{len(node['chunks'])} chunks x{REPLICATION} (mtime={node['mtime']}).")
                 return {"mtime": node["mtime"]}

@@ -156,8 +156,8 @@ def login():
     body = request.get_json(silent=True)
     if not isinstance(body, dict) or "username" not in body or "password" not in body:
         return error(400, "Cần JSON gồm 'username' và 'password'")
-    user = USERS.get(body["username"])
-    if user is None or not hmac.compare_digest(str(body["password"]), user["password"]):
+    user = USERS.get(str(body["username"]))
+    if user is None or not hmac.compare_digest(str(body["password"]).encode(), user["password"].encode()):
         return error(401, "Sai tên đăng nhập hoặc mật khẩu")
     g.note = f"Issued JWT for {body['username']} (role={user['role']})"
     return jsonify({"access_token": make_token(body["username"], user["role"]),
