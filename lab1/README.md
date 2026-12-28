@@ -19,6 +19,32 @@ Mở http://localhost:3000.
   nên dữ liệu nào client cho qua thì server cũng chấp nhận (không mất thêm một vòng mạng vì hai bên lệch luật).
 - **Task 3** – `measure.js`: đo thời gian phản hồi khi gửi dữ liệu sai.
 
+## Kiến trúc
+
+```
+        TRÌNH DUYỆT (client)                     WAN ~300 ms            SERVER (Express)
++-----------------------------------+                        +-----------------------------------+
+| Form đăng ký                      |                        | GET /          trả trang form     |
+|   | submit                        |                        | GET /rules.js  file tĩnh          |
+|   v                               |                        |                                   |
+| validate.js --> rules.js          |                        | POST /register                    |
+|   | sai: hiện lỗi ngay (~0,03 ms) |                        |   --> rules.js (kiểm tra LẠI)     |
+|   |      KHÔNG gửi request        |                        |        | sai: 400 + trang báo lỗi |
+|   | đúng -------------------------|---- POST /register --->|        | đúng: 200 thành công     |
++-----------------------------------+                        +-----------------------------------+
+   Mục đích: phản hồi nhanh                                     Mục đích: quyết định cuối cùng
+```
+
+| | Client | Server |
+|---|---|---|
+| Vai trò | Báo lỗi nhanh, bớt vòng mạng | Có quyền quyết định, chống giả mạo |
+| Bỏ qua được không? | Được (tắt JS, dùng `curl`) | Không |
+| Giao diện giữa hai bên | Gửi `username`, `email`, `password`, `confirm` dạng form | Trả 200 hoặc 400 kèm HTML |
+
+**Vì sao đẩy việc kiểm tra sang client:** mỗi lần nhập sai mà phải hỏi server thì tốn trọn một vòng mạng. Sai 3 lần là chờ thêm khoảng 1 giây. Kiểm tra tại chỗ thì chỉ lần gửi đúng mới phải đi qua mạng.
+
+**Chống giả mạo:** gửi thẳng dữ liệu sai bằng `curl -d "username=ab" localhost:3000/register`, bỏ qua JavaScript, vẫn bị server trả 400. Dữ liệu người dùng được escape trước khi in lại vào trang để chống XSS.
+
 ## Kết quả đo (LATENCY_MS=300)
 
 | Cách kiểm tra | Thời gian phản hồi |

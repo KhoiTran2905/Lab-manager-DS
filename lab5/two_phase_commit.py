@@ -9,6 +9,8 @@ Lab 5 - Two-Phase Commit (2PC) Simulator.
     Tx 102: mọi người VOTE_COMMIT, nhưng P2 "crash" ngay sau khi vote
             (chưa nhận quyết định). P2 khởi động lại, đọc WAL, thấy đang
             ở trạng thái READY -> hỏi Coordinator kết quả -> COMMIT.
+    Tx 103: P2 crash rồi khôi phục khi Coordinator CÒN ĐANG thu phiếu (P3 vote chậm).
+            Chưa có quyết định nên P2 bị BLOCK: phải chờ, không được tự abort.
 
 Chạy:  python two_phase_commit.py
 """
@@ -74,6 +76,7 @@ class Participant:
         self.wal = WAL(name)
         self.locked = set()          # tài nguyên đang bị khóa bởi giao dịch khác
         self.crash_after_vote = None  # tx_id để giả lập crash
+        self.vote_delay = 0           # giây, giả lập participant trả lời chậm
         self.srv = None
 
     def start(self):
@@ -87,6 +90,7 @@ class Participant:
     def handle(self, msg):
         tx, kind = msg["tx"], msg["type"]
         if kind == "VOTE_REQUEST":
+            time.sleep(self.vote_delay)
             if msg["item"] in self.locked:
                 self.wal.append(f"VOTE_ABORT {tx}")
                 say(f"[{self.name}] Lock Conflict! -> Log VOTE_ABORT -> Reply VOTE_ABORT")
@@ -97,7 +101,8 @@ class Participant:
                 threading.Timer(0.05, self.crash).start()
             return {"vote": "VOTE_COMMIT"}
         if kind in ("GLOBAL_COMMIT", "GLOBAL_ABORT"):
-            self.wal.append(f"{kind} {tx}")
+            if [kind, str(tx)] not in self.wal.records():   # đã biết kết quả lúc khôi phục -> chỉ ACK lại
+                self.wal.append(f"{kind} {tx}")
             action = "Commit" if kind == "GLOBAL_COMMIT" else "Rollback"
             say(f"[{self.name}] Recv {kind} -> {action} -> Reply ACK")
             return {"ack": True}
@@ -110,23 +115,41 @@ class Participant:
             state[tx] = rec
         for tx, rec in state.items():
             if rec == "VOTE_COMMIT":   # READY nhưng chưa biết kết quả -> hỏi coordinator
-                decision = rpc(COORD_PORT, {"type": "DECISION_REQUEST", "tx": tx})["decision"]
+                decision = self.ask_decision(tx)
                 self.wal.append(f"{decision} {tx}")
                 say(f"[{self.name}] Tx {tx} đang READY -> hỏi COORD -> {decision} -> hoàn tất")
             else:
                 say(f"[{self.name}] Tx {tx} đã kết thúc ({rec}), không cần làm gì")
         self.start()
 
+    def ask_decision(self, tx):
+        """Đã VOTE_COMMIT thì không được tự quyết: hỏi tới khi coordinator có kết quả (điểm blocking của 2PC)."""
+        blocked = False
+        while True:
+            try:
+                decision = rpc(COORD_PORT, {"type": "DECISION_REQUEST", "tx": tx})["decision"]
+            except OSError:
+                decision = None         # coordinator không trả lời: vẫn phải chờ
+            if decision:
+                return decision
+            if not blocked:
+                say(f"[{self.name}] Tx {tx} đang READY, COORD chưa có quyết định -> BLOCKED, chờ...")
+                blocked = True
+            time.sleep(0.1)
+
 
 class Coordinator:
     def __init__(self, participants):
         self.parts = participants
         self.wal = WAL("coordinator")
+        self.voting = set()     # giao dịch đang thu phiếu, chưa có quyết định
         serve(COORD_PORT, self.handle)
 
     def handle(self, msg):
         if msg["type"] == "DECISION_REQUEST":
-            decision = "GLOBAL_ABORT"   # mặc định: không tìm thấy quyết định -> abort
+            # Xem `voting` TRƯỚC khi đọc WAL: nếu quyết định được ghi xen vào giữa thì WAL đã có nó
+            # Đang thu phiếu -> None (hãy chờ); không còn dấu vết gì -> presumed abort
+            decision = None if msg["tx"] in self.voting else "GLOBAL_ABORT"
             for rec, tx in self.wal.records():
                 if tx == msg["tx"] and rec in ("GLOBAL_COMMIT", "GLOBAL_ABORT"):
                     decision = rec
@@ -142,6 +165,7 @@ class Coordinator:
         return replies
 
     def execute(self, tx, item):
+        self.voting.add(str(tx))
         self.wal.append(f"START_2PC {tx}")
         say(f"[COORD] Tx {tx} Started -> Log START_2PC")
         say("[COORD] Multicast VOTE_REQUEST")
@@ -152,6 +176,7 @@ class Coordinator:
             decision = "GLOBAL_ABORT"
             say("[COORD] Recv VOTE_ABORT -> Log GLOBAL_ABORT")
         self.wal.append(f"{decision} {tx}")
+        self.voting.discard(str(tx))
         say(f"[COORD] Multicast {decision}")
         time.sleep(0.2)
         acks = self.multicast({"type": decision, "tx": tx})
@@ -186,7 +211,27 @@ if __name__ == "__main__":
     parts[1].crash_after_vote = None
     parts[1].recover()
 
+    print("\n===== Tx 103: P2 khôi phục khi COORD còn đang thu phiếu -> BLOCKED =====")
+    parts[1].crash_after_vote = 103
+    parts[2].vote_delay = 1.0
+    tx103 = threading.Thread(target=coord.execute, args=(103, "account_C"))
+    tx103.start()
+    time.sleep(0.6)             # P2 đã vote và crash, P3 vẫn chưa vote
+    parts[1].crash_after_vote = None
+    parts[1].recover()
+    tx103.join()
+
     print("\nNội dung WAL:")
+    outcomes = {}               # tx -> tập quyết định thấy trong mọi WAL
     for name in ("coordinator", "P1", "P2", "P3"):
-        recs = [" ".join(r) for r in WAL(name).records()]
-        print(f"  {name:12s}: {recs}")
+        records = WAL(name).records()
+        print(f"  {name:12s}: {[' '.join(r) for r in records]}")
+        for tx in ("101", "102", "103"):
+            final = {rec for rec, t in records if t == tx and rec.startswith("GLOBAL_")}
+            outcomes.setdefault(tx, []).append(final)
+
+    want = {"101": {"GLOBAL_ABORT"}, "102": {"GLOBAL_COMMIT"}, "103": {"GLOBAL_COMMIT"}}
+    ok = all(final == want[tx] for tx, finals in outcomes.items() for final in finals)
+    print(f"\n{'PASS' if ok else 'FAIL'}  Mỗi giao dịch có đúng 1 kết quả, giống nhau ở cả 4 WAL")
+    if not ok:
+        raise SystemExit(1)
