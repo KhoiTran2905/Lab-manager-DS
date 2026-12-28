@@ -1,0 +1,79 @@
+DHT gồm 10 node: [1, 8, 14, 21, 32, 38, 42, 48, 51, 56]
+Finger table của Node 8:
+   start= 9 -> Node 14
+   start=10 -> Node 14
+   start=12 -> Node 14
+   start=16 -> Node 21
+   start=24 -> Node 32
+   start=40 -> Node 42
+
+===== 1. Đăng ký tên, phân giải tên, gửi tin (trace từng lời gọi RPC) =====
+  [CLIENT stub] CALL find_successor(key=40, hops=0) -> marshal 63 byte -> :9100
+  [Node 1 skeleton] unmarshal -> gọi find_successor()
+  [Node 1 stub] CALL find_successor(key=40, hops=1) -> marshal 63 byte -> :9105
+  [Node 38 skeleton] unmarshal -> gọi find_successor()
+  [Node 1 stub] RETURN find_successor <- unmarshal {'id': 42, 'port': 9106, 'hops': 2}
+  [CLIENT stub] RETURN find_successor <- unmarshal {'id': 42, 'port': 9106, 'hops': 2}
+  [CLIENT stub] CALL put(name='alice', addr='127.0.0.1:9200') -> marshal 73 byte -> :9106
+  [Node 42 skeleton] unmarshal -> gọi put()
+  [CLIENT stub] RETURN put <- unmarshal True
+[CLIENT] register alice (hash=40) -> 127.0.0.1:9200 lưu ở Node 42 (2 hops)
+  [CLIENT stub] CALL find_successor(key=40, hops=0) -> marshal 63 byte -> :9100
+  [Node 1 skeleton] unmarshal -> gọi find_successor()
+  [Node 1 stub] CALL find_successor(key=40, hops=1) -> marshal 63 byte -> :9105
+  [Node 38 skeleton] unmarshal -> gọi find_successor()
+  [Node 1 stub] RETURN find_successor <- unmarshal {'id': 42, 'port': 9106, 'hops': 2}
+  [CLIENT stub] RETURN find_successor <- unmarshal {'id': 42, 'port': 9106, 'hops': 2}
+  [CLIENT stub] CALL get(name='alice') -> marshal 47 byte -> :9106
+  [Node 42 skeleton] unmarshal -> gọi get()
+  [CLIENT stub] RETURN get <- unmarshal '127.0.0.1:9200'
+[CLIENT] resolve alice -> 127.0.0.1:9200 (qua Node 42, 2 hops)
+  [CLIENT stub] CALL message(text='Xin chào Alice!') -> marshal 62 byte -> :9200
+  [alice skeleton] unmarshal -> gọi message()
+    [alice@9200] nhận tin: 'Xin chào Alice!'
+  [CLIENT stub] RETURN message <- unmarshal True
+
+===== 2. Dịch vụ đổi địa chỉ, tên giữ nguyên =====
+[SYSTEM] alice đổi địa chỉ 9200 -> 9201
+  [CLIENT stub] CALL find_successor(key=40, hops=0) -> marshal 63 byte -> :9100
+  [Node 1 skeleton] unmarshal -> gọi find_successor()
+  [Node 1 stub] CALL find_successor(key=40, hops=1) -> marshal 63 byte -> :9105
+  [Node 38 skeleton] unmarshal -> gọi find_successor()
+  [Node 1 stub] RETURN find_successor <- unmarshal {'id': 42, 'port': 9106, 'hops': 2}
+  [CLIENT stub] RETURN find_successor <- unmarshal {'id': 42, 'port': 9106, 'hops': 2}
+  [CLIENT stub] CALL put(name='alice', addr='127.0.0.1:9201') -> marshal 73 byte -> :9106
+  [Node 42 skeleton] unmarshal -> gọi put()
+  [CLIENT stub] RETURN put <- unmarshal True
+[CLIENT] register alice (hash=40) -> 127.0.0.1:9201 lưu ở Node 42 (2 hops)
+  [CLIENT stub] CALL find_successor(key=40, hops=0) -> marshal 63 byte -> :9100
+  [Node 1 skeleton] unmarshal -> gọi find_successor()
+  [Node 1 stub] CALL find_successor(key=40, hops=1) -> marshal 63 byte -> :9105
+  [Node 38 skeleton] unmarshal -> gọi find_successor()
+  [Node 1 stub] RETURN find_successor <- unmarshal {'id': 42, 'port': 9106, 'hops': 2}
+  [CLIENT stub] RETURN find_successor <- unmarshal {'id': 42, 'port': 9106, 'hops': 2}
+  [CLIENT stub] CALL get(name='alice') -> marshal 47 byte -> :9106
+  [Node 42 skeleton] unmarshal -> gọi get()
+  [CLIENT stub] RETURN get <- unmarshal '127.0.0.1:9201'
+[CLIENT] resolve alice -> 127.0.0.1:9201 (qua Node 42, 2 hops)
+  [CLIENT stub] CALL message(text='Vẫn tìm được bạn bằng tên!') -> marshal 84 byte -> :9201
+  [alice skeleton] unmarshal -> gọi message()
+    [alice@9201] nhận tin: 'Vẫn tìm được bạn bằng tên!'
+  [CLIENT stub] RETURN message <- unmarshal True
+
+===== 3. Lỗi: tên chưa đăng ký, hàm không tồn tại =====
+  [CLIENT stub] CALL find_successor(key=10, hops=0) -> marshal 63 byte -> :9100
+  [Node 1 skeleton] unmarshal -> gọi find_successor()
+  [Node 1 stub] CALL find_successor(key=10, hops=1) -> marshal 63 byte -> :9101
+  [Node 8 skeleton] unmarshal -> gọi find_successor()
+  [Node 1 stub] RETURN find_successor <- unmarshal {'id': 14, 'port': 9102, 'hops': 2}
+  [CLIENT stub] RETURN find_successor <- unmarshal {'id': 14, 'port': 9102, 'hops': 2}
+  [CLIENT stub] CALL get(name='bob') -> marshal 45 byte -> :9102
+  [Node 14 skeleton] unmarshal -> gọi get()
+  [CLIENT stub] RETURN get <- unmarshal None
+[CLIENT] LookupError: chưa ai đăng ký tên 'bob'
+  [CLIENT stub] CALL message(text='node DHT không có hàm này') -> marshal 75 byte -> :9100
+  [CLIENT stub] ERROR message <- RpcError: không có hàm 'message'
+[CLIENT] RpcError: RpcError: không có hàm 'message'
+
+===== 4. Kiểm tra: mọi node tra mọi khóa đều ra đúng successor =====
+PASS  640 lượt tra, sai 0, nhiều nhất 4 bước

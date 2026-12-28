@@ -1,7 +1,8 @@
 """
 Lab 5 - Two-Phase Commit (2PC) Simulator.
 
-- 1 Coordinator + 3 Participant, mỗi Participant là 1 TCP socket server (thread).
+- 1 Coordinator + 3 Participant, mỗi Participant là 1 process riêng chạy TCP socket server.
+  "Crash" là process thoát đột ngột (os._exit); "reboot" là mở process mới, chỉ còn lại file WAL.
 - Stable storage: mỗi bên ghi WAL (write-ahead log) vào file logs/<tên>.log,
   ghi + flush + fsync TRƯỚC khi gửi trả lời.
 - Kịch bản:
@@ -15,24 +16,25 @@ Lab 5 - Two-Phase Commit (2PC) Simulator.
 Chạy:  python two_phase_commit.py
 """
 import json
+import multiprocessing as mp
 import os
 import socket
 import socketserver
+import sys
 import threading
 import time
 
 HOST = "127.0.0.1"
 LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
 COORD_PORT = 9400
-print_lock = threading.Lock()
+SLOW_VOTE = 3.0         # giây; phải nhỏ hơn timeout của rpc
 
 
 def say(text):
-    with print_lock:
-        print(text)
+    print(text + "\n", end="", flush=True)     # ghi 1 lần: log của nhiều process không bị trộn giữa dòng
 
 
-def rpc(port, msg, timeout=2):
+def rpc(port, msg, timeout=5):
     with socket.create_connection((HOST, port), timeout=timeout) as s:
         s.sendall((json.dumps(msg) + "\n").encode())
         return json.loads(s.makefile().readline())
@@ -71,26 +73,25 @@ def serve(port, handler_fn):
 
 
 class Participant:
-    def __init__(self, name, port):
+    def __init__(self, name, port, locked=(), crash_after_vote=None, slow_tx=None):
         self.name, self.port = name, port
         self.wal = WAL(name)
-        self.locked = set()          # tài nguyên đang bị khóa bởi giao dịch khác
-        self.crash_after_vote = None  # tx_id để giả lập crash
-        self.vote_delay = 0           # giây, giả lập participant trả lời chậm
-        self.srv = None
+        self.locked = locked         # tài nguyên đang bị khóa bởi giao dịch khác
+        self.crash_after_vote = crash_after_vote  # tx_id để giả lập crash
+        self.slow_tx = slow_tx        # tx_id mà participant này vote chậm
 
     def start(self):
-        self.srv = serve(self.port, self.handle)
+        serve(self.port, self.handle)
 
     def crash(self):
         say(f"[{self.name}] *** CRASH ***")
-        self.srv.shutdown()
-        self.srv.server_close()
+        os._exit(1)             # chết ngay, mất sạch RAM; chỉ còn WAL trên đĩa
 
     def handle(self, msg):
         tx, kind = msg["tx"], msg["type"]
         if kind == "VOTE_REQUEST":
-            time.sleep(self.vote_delay)
+            if tx == self.slow_tx:
+                time.sleep(SLOW_VOTE)
             if msg["item"] in self.locked:
                 self.wal.append(f"VOTE_ABORT {tx}")
                 say(f"[{self.name}] Lock Conflict! -> Log VOTE_ABORT -> Reply VOTE_ABORT")
@@ -138,9 +139,28 @@ class Participant:
             time.sleep(0.1)
 
 
+def run_participant(config, reboot, ready):
+    p = Participant(**config)
+    if reboot:
+        p.recover()
+    else:
+        p.start()
+    ready.set()
+    threading.Event().wait()        # giữ process sống tới khi bị kill hoặc crash
+
+
+def launch(i, reboot=False, **config):
+    """Mở process cho P<i>. Trả về (process, event báo đã sẵn sàng nhận request)."""
+    ready = mp.Event()
+    proc = mp.Process(target=run_participant, daemon=True,
+                      args=(dict(config, name=f"P{i}", port=COORD_PORT + i), reboot, ready))
+    proc.start()
+    return proc, ready
+
+
 class Coordinator:
     def __init__(self, participants):
-        self.parts = participants
+        self.parts = participants       # {tên: port}
         self.wal = WAL("coordinator")
         self.voting = set()     # giao dịch đang thu phiếu, chưa có quyết định
         serve(COORD_PORT, self.handle)
@@ -157,11 +177,11 @@ class Coordinator:
 
     def multicast(self, msg):
         replies = {}
-        for p in self.parts:
+        for name, port in self.parts.items():
             try:
-                replies[p.name] = rpc(p.port, msg)
+                replies[name] = rpc(port, msg)
             except OSError:
-                replies[p.name] = None   # không trả lời
+                replies[name] = None   # không trả lời
         return replies
 
     def execute(self, tx, item):
@@ -188,38 +208,36 @@ class Coordinator:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(line_buffering=True)     # giữ đúng thứ tự dòng với log của process con
     os.makedirs(LOG_DIR, exist_ok=True)
     for f in os.listdir(LOG_DIR):
         os.remove(os.path.join(LOG_DIR, f))
 
-    parts = [Participant(f"P{i}", 9400 + i) for i in (1, 2, 3)]
-    for p in parts:
-        p.start()
-    coord = Coordinator(parts)
+    coord = Coordinator({f"P{i}": COORD_PORT + i for i in (1, 2, 3)})
+    # Lỗi được cài sẵn khi mở process: P3 kẹt khóa account_A và vote chậm ở Tx 103, P2 crash ở Tx 102
+    started = [launch(1), launch(2, crash_after_vote=102), launch(3, locked=("account_A",), slow_tx=103)]
+    if not all(ready.wait(20) for _, ready in started):
+        raise SystemExit("Participant không khởi động được")
+    p2 = started[1][0]
 
     print("===== Tx 101: P3 xung đột khóa =====")
-    parts[2].locked.add("account_A")
     coord.execute(101, "account_A")
-    parts[2].locked.clear()
 
     print("\n===== Tx 102: P2 crash sau khi vote =====")
-    parts[1].crash_after_vote = 102
     coord.execute(102, "account_B")
 
     print("\n===== Khôi phục P2 từ WAL =====")
-    time.sleep(0.3)
-    parts[1].crash_after_vote = None
-    parts[1].recover()
+    p2.join()                   # process cũ đã chết hẳn
+    p2, ready = launch(2, reboot=True, crash_after_vote=103)
+    ready.wait(20)
 
     print("\n===== Tx 103: P2 khôi phục khi COORD còn đang thu phiếu -> BLOCKED =====")
-    parts[1].crash_after_vote = 103
-    parts[2].vote_delay = 1.0
     tx103 = threading.Thread(target=coord.execute, args=(103, "account_C"))
     tx103.start()
-    time.sleep(0.6)             # P2 đã vote và crash, P3 vẫn chưa vote
-    parts[1].crash_after_vote = None
-    parts[1].recover()
+    p2.join()                   # P2 đã vote và crash, P3 vẫn chưa vote
+    p2, ready = launch(2, reboot=True)
     tx103.join()
+    ready.wait(20)              # P2 ghi xong quyết định vào WAL
 
     print("\nNội dung WAL:")
     outcomes = {}               # tx -> tập quyết định thấy trong mọi WAL

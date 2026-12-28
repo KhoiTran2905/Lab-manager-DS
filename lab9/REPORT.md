@@ -19,7 +19,7 @@
 - Bước 5: Alice trả `R_B − 1`, chứng tỏ Alice có K_AB, tức Alice là thật.
 
 **Cách làm:**
-- KDC (port 9601) và Bob (port 9602) là 2 TCP server chạy trên thread; Alice là client.
+- KDC (port 9601) và Bob (port 9602) là 2 TCP server, mỗi bên một process riêng; Alice là client ở process thứ ba. Bob chỉ được đưa K_B, Alice chỉ dùng K_A, còn KDC giữ cả hai.
 - `seal(key, obj)` mã hóa và gói tin theo kiểu **Encrypt-then-MAC**:
   1. Tạo IV ngẫu nhiên.
   2. Mã hóa bằng AES-256-CBC (padding PKCS7).
@@ -66,4 +66,4 @@
 | AES-CBC + HMAC-SHA256 | `seal`, `unseal` |
 | Chống replay | `Bob.handle` (tập `seen`), `Alice.send` |
 
-**Mô hình chạy:** các bên là thread trong một chương trình, chỉ trao đổi dữ liệu qua socket. Không phải các process riêng của hệ điều hành.
+**Mô hình chạy:** 3 process riêng của hệ điều hành (dòng đầu của trace in PID), chỉ trao đổi dữ liệu qua socket. Cuối chương trình tự kiểm tra 4 mục.

@@ -1,0 +1,56 @@
+===== Tx 101: P3 xung đột khóa =====
+[COORD] Tx 101 Started -> Log START_2PC
+[COORD] Multicast VOTE_REQUEST
+[P1] Log VOTE_COMMIT -> Reply VOTE_COMMIT
+[P2] Log VOTE_COMMIT -> Reply VOTE_COMMIT
+[P3] Lock Conflict! -> Log VOTE_ABORT -> Reply VOTE_ABORT
+[COORD] Recv VOTE_ABORT -> Log GLOBAL_ABORT
+[COORD] Multicast GLOBAL_ABORT
+[P1] Recv GLOBAL_ABORT -> Rollback -> Reply ACK
+[P2] Recv GLOBAL_ABORT -> Rollback -> Reply ACK
+[P3] Recv GLOBAL_ABORT -> Rollback -> Reply ACK
+[SYSTEM] Tx 101 Aborted.
+
+===== Tx 102: P2 crash sau khi vote =====
+[COORD] Tx 102 Started -> Log START_2PC
+[COORD] Multicast VOTE_REQUEST
+[P1] Log VOTE_COMMIT -> Reply VOTE_COMMIT
+[P2] Log VOTE_COMMIT -> Reply VOTE_COMMIT
+[P3] Log VOTE_COMMIT -> Reply VOTE_COMMIT
+[COORD] Multicast GLOBAL_COMMIT
+[P2] *** CRASH ***
+[P1] Recv GLOBAL_COMMIT -> Commit -> Reply ACK
+[P3] Recv GLOBAL_COMMIT -> Commit -> Reply ACK
+[COORD] Không nhận ACK từ ['P2'] (sẽ tự phục hồi từ WAL)
+[SYSTEM] Tx 102 Committed.
+
+===== Khôi phục P2 từ WAL =====
+[P2] Reboot -> đọc WAL P2.log
+[P2] Tx 101 đã kết thúc (GLOBAL_ABORT), không cần làm gì
+[P2] Tx 102 đang READY -> hỏi COORD -> GLOBAL_COMMIT -> hoàn tất
+
+===== Tx 103: P2 khôi phục khi COORD còn đang thu phiếu -> BLOCKED =====
+[COORD] Tx 103 Started -> Log START_2PC
+[COORD] Multicast VOTE_REQUEST
+[P1] Log VOTE_COMMIT -> Reply VOTE_COMMIT
+[P2] Log VOTE_COMMIT -> Reply VOTE_COMMIT
+[P2] *** CRASH ***
+[P2] Reboot -> đọc WAL P2.log
+[P2] Tx 101 đã kết thúc (GLOBAL_ABORT), không cần làm gì
+[P2] Tx 102 đã kết thúc (GLOBAL_COMMIT), không cần làm gì
+[P2] Tx 103 đang READY, COORD chưa có quyết định -> BLOCKED, chờ...
+[P3] Log VOTE_COMMIT -> Reply VOTE_COMMIT
+[COORD] Multicast GLOBAL_COMMIT
+[P2] Tx 103 đang READY -> hỏi COORD -> GLOBAL_COMMIT -> hoàn tất
+[P1] Recv GLOBAL_COMMIT -> Commit -> Reply ACK
+[P2] Recv GLOBAL_COMMIT -> Commit -> Reply ACK
+[P3] Recv GLOBAL_COMMIT -> Commit -> Reply ACK
+[SYSTEM] Tx 103 Committed.
+
+Nội dung WAL:
+  coordinator : ['START_2PC 101', 'GLOBAL_ABORT 101', 'START_2PC 102', 'GLOBAL_COMMIT 102', 'START_2PC 103', 'GLOBAL_COMMIT 103']
+  P1          : ['VOTE_COMMIT 101', 'GLOBAL_ABORT 101', 'VOTE_COMMIT 102', 'GLOBAL_COMMIT 102', 'VOTE_COMMIT 103', 'GLOBAL_COMMIT 103']
+  P2          : ['VOTE_COMMIT 101', 'GLOBAL_ABORT 101', 'VOTE_COMMIT 102', 'GLOBAL_COMMIT 102', 'VOTE_COMMIT 103', 'GLOBAL_COMMIT 103']
+  P3          : ['VOTE_ABORT 101', 'GLOBAL_ABORT 101', 'VOTE_COMMIT 102', 'GLOBAL_COMMIT 102', 'VOTE_COMMIT 103', 'GLOBAL_COMMIT 103']
+
+PASS  Mỗi giao dịch có đúng 1 kết quả, giống nhau ở cả 4 WAL

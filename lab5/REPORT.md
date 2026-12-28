@@ -6,7 +6,7 @@ Chạy: `python lab5/two_phase_commit.py` (WAL ghi ra `lab5/logs/`)
 Một giao dịch chạy trên 3 participant phải **cùng commit hoặc cùng abort**, kể cả khi có máy chết giữa chừng.
 
 ## 2. Giao thức
-Coordinator (port 9400) và P1–P3 (port 9401–9403) là các TCP server.
+Coordinator (port 9400) và P1–P3 (port 9401–9403) là các TCP server. Mỗi participant là **một process riêng**: crash là process thoát ngay bằng `os._exit`, reboot là mở process mới, chỉ còn lại file WAL trên đĩa.
 ```
 COORDINATOR                                   PARTICIPANT
 log START_2PC
@@ -57,4 +57,4 @@ Trường hợp giữa rất quan trọng. Nếu trả `GLOBAL_ABORT` khi còn �
 - Chưa có kịch bản coordinator crash. Participant sẽ chờ mãi, đúng bản chất 2PC, nhưng coordinator chưa có hàm khôi phục từ WAL.
 - Khóa chỉ là một danh sách đặt sẵn để tạo xung đột; participant chưa thật sự giữ khóa khi READY.
 - `commit` và `rollback` chỉ ghi log, không có dữ liệu thật.
-- Các participant là thread trong một chương trình, mỗi thread có socket riêng.
+- Coordinator chạy trong process chính, cùng với kịch bản demo.

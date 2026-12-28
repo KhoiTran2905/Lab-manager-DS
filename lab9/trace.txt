@@ -1,0 +1,55 @@
+[SYSTEM] 3 process: KDC pid=25348, Server_Bob pid=26336, Client Alice pid=16464
+===== 1. Xác thực qua KDC (Needham-Schroeder) =====
+[CLIENT] Requesting Session Key for Server_Bob from KDC (Nonce R_A = 431410514)...
+[KDC] Ticket_Bob Generated | Session Key K_AB Created.
+[CLIENT] Decrypted Response (nonce khớp) | Ticket_Bob Forwarded to Server_Bob.
+[SERVER] Ticket_Bob Decrypted (client=Alice) | Send R_A2-1, Challenge R_B = 412672245
+[CLIENT] Bob trả R_A2-1 đúng -> Bob là thật. Gửi lại R_B-1.
+[SERVER] Nonce Challenge R_B = 412672245 Verified.
+[CLIENT] Secure Channel Established with Server_Bob!
+
+===== 2. Secure RPC (AES-CBC + HMAC-SHA256) =====
+[CLIENT] Executing Secure RPC: Write('Balance', 500) | Encrypted Payload + HMAC Sent (nonce 844766999).
+[SERVER] HMAC Verified OK | Nonce 844766999 mới | Decrypted RPC Execution Successful.
+[SERVER] Write('Balance', 500) -> data = {'Balance': 500}
+[CLIENT] Response nonce khớp | RPC result = 'OK'
+[CLIENT] Executing Secure RPC: Read('Balance',) | Encrypted Payload + HMAC Sent (nonce 282374750).
+[SERVER] HMAC Verified OK | Nonce 282374750 mới | Decrypted RPC Execution Successful.
+[CLIENT] Response nonce khớp | RPC result = 500
+
+===== 3. Tấn công REPLAY: gửi lại y nguyên gói đã nghe lén =====
+[CLIENT] Executing Secure RPC: Write('Balance', 600) | Encrypted Payload + HMAC Sent (nonce 954061480).
+[SERVER] HMAC Verified OK | Nonce 954061480 mới | Decrypted RPC Execution Successful.
+[SERVER] Write('Balance', 600) -> data = {'Balance': 600}
+[CLIENT] Response nonce khớp | RPC result = 'OK'
+[ATTACKER] Gửi lại y nguyên gói Write('Balance', 600) vừa bắt được...
+[SERVER] REPLAY DETECTED! Nonce 954061480 đã dùng -> từ chối RPC.
+[CLIENT] RPC bị từ chối: replay
+
+===== 4. Tấn công SỬA GÓI TIN trên đường truyền =====
+[CLIENT] Executing Secure RPC: Write('Balance', 999) | Encrypted Payload + HMAC Sent (nonce 116759032).
+[ATTACKER] Chặn gói tin, lật 1 bit trong ciphertext rồi mới chuyển tiếp...
+[SERVER] HMAC Verification FAILED -> Packet bị sửa, từ chối!
+[CLIENT] RPC bị từ chối: integrity
+[CLIENT] Executing Secure RPC: Read('Balance',) | Encrypted Payload + HMAC Sent (nonce 744440382).
+[SERVER] HMAC Verified OK | Nonce 744440382 mới | Decrypted RPC Execution Successful.
+[CLIENT] Response nonce khớp | RPC result = 600
+
+===== 5. Tấn công REPLAY RESPONSE: trả cho client một response cũ =====
+[CLIENT] Executing Secure RPC: Write('Balance', 50) | Encrypted Payload + HMAC Sent (nonce 497163604).
+[SERVER] HMAC Verified OK | Nonce 497163604 mới | Decrypted RPC Execution Successful.
+[SERVER] Write('Balance', 50) -> data = {'Balance': 50}
+[CLIENT] Response nonce khớp | RPC result = 'OK'
+[CLIENT] Executing Secure RPC: Read('Balance',) | Encrypted Payload + HMAC Sent (nonce 454610438).
+[ATTACKER] Chặn response thật, phát lại response cũ (Balance = 600) cho client...
+[SERVER] HMAC Verified OK | Nonce 454610438 mới | Decrypted RPC Execution Successful.
+[CLIENT] RESPONSE REPLAY DETECTED! Response mang nonce 744440382, request vừa gửi là 454610438 -> bỏ qua.
+[CLIENT] Executing Secure RPC: Read('Balance',) | Encrypted Payload + HMAC Sent (nonce 379904506).
+[SERVER] HMAC Verified OK | Nonce 379904506 mới | Decrypted RPC Execution Successful.
+[CLIENT] Response nonce khớp | RPC result = 50
+
+===== Tổng kết =====
+  PASS  RPC mã hóa chạy đúng
+  PASS  Request bị phát lại -> từ chối
+  PASS  Gói bị sửa -> từ chối, dữ liệu không đổi
+  PASS  Response cũ bị phát lại -> client bỏ qua

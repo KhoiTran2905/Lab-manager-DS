@@ -1,0 +1,72 @@
+===== 1. File Handle + VFS lookup; ghi file -> cắt chunk, nhân bản 2x =====
+[SERVER] CREATE path='/docs/file.txt' by CLIENT_1 -> inode 1, generation 1, FileHandle 0x2860A0.
+[CLIENT_1] WRITE 'v1: Hello distributed file systems!' -> buffered locally (chưa gửi server).
+[SERVER] WRITE FileHandle 0x2860A0 by CLIENT_1 -> 35 bytes, 3 chunks x2 (mtime=17000305).
+[CLIENT_1] CLOSE -> flushed dirty buffer to server (mtime=17000305).
+    Chunk 101: DataNode_1, DataNode_2
+    Chunk 102: DataNode_1, DataNode_3
+    Chunk 103: DataNode_2, DataNode_3
+[CLIENT_2] LOOKUP path='/docs/file.txt' -> Obtained FileHandle 0x2860A0.
+[CLIENT_2] OPEN -> Fetched Attributes (mtime=17000305). Cached locally.
+  -> 2 client LOOKUP cùng 1 path nhận cùng 1 handle: True
+
+===== 2. Cache + TTL: đọc ra dữ liệu CŨ trong lúc TTL còn hạn =====
+[CLIENT_1] OPEN -> Re-validated mtime (17000305 == 17000305). Cache still valid.
+[CLIENT_2] WRITE 'v2: modified by CLIENT_2' -> buffered locally (chưa gửi server).
+[SERVER] WRITE FileHandle 0x2860A0 by CLIENT_2 -> 24 bytes, 2 chunks x2 (mtime=17000325).
+[CLIENT_2] CLOSE -> flushed dirty buffer to server (mtime=17000325).
+[CLIENT_1] READ -> 'v1: Hello distributed file systems!' (cache hit, TTL chưa hết, không gửi RPC nào).
+[CLIENT_1] READ -> TTL expired -> Re-validated mtime (17000325 != 17000305). Local cache invalidated!
+[CLIENT_1] READ -> 'v2: modified by CLIENT_2' (sau khi kiểm tra lại).
+
+===== 3. Close-to-Open: chỉ thấy bản mới sau khi bên ghi CLOSE và bên đọc OPEN lại =====
+[CLIENT_3] LOOKUP path='/docs/file.txt' -> Obtained FileHandle 0x2860A0.
+[CLIENT_3] OPEN -> Fetched Attributes (mtime=17000325). Cached locally.
+[CLIENT_3] WRITE 'v3: written by CLIENT_3, chua close' -> buffered locally (chưa gửi server).
+[CLIENT_1] OPEN -> Re-validated mtime (17000325 == 17000325). Cache still valid.
+[CLIENT_1] READ -> 'v2: modified by CLIENT_2' (cache hit, TTL chưa hết, không gửi RPC nào).
+[SERVER] WRITE FileHandle 0x2860A0 by CLIENT_3 -> 35 bytes, 3 chunks x2 (mtime=17001434).
+[CLIENT_3] CLOSE -> flushed dirty buffer to server (mtime=17001434).
+[CLIENT_1] OPEN -> Re-validated mtime (17001434 != 17000325). Local cache invalidated!
+[CLIENT_1] READ -> 'v3: written by CLIENT_3, chua close' (cache hit, TTL chưa hết, không gửi RPC nào).
+
+===== 4. Generation trong File Handle: xóa rồi tạo lại file cùng tên -> ESTALE =====
+[SERVER] REMOVE path='/docs/file.txt' by CLIENT_2 -> inode 1 freed.
+[SERVER] CREATE path='/docs/file.txt' by CLIENT_2 -> inode 1, generation 2, FileHandle 0xBFC30C.
+[CLIENT_2] WRITE 'v4: file MOI cung ten' -> buffered locally (chưa gửi server).
+[SERVER] WRITE FileHandle 0xBFC30C by CLIENT_2 -> 21 bytes, 2 chunks x2 (mtime=17001449).
+[CLIENT_2] CLOSE -> flushed dirty buffer to server (mtime=17001449).
+[SERVER] GETATTR FileHandle 0x2860A0 from CLIENT_1 -> ESTALE (stale file handle).
+[CLIENT_1] GETATTR -> ESTALE: FileHandle 0x2860A0 hết hiệu lực. Bỏ cache, LOOKUP lại.
+[CLIENT_1] LOOKUP path='/docs/file.txt' -> Obtained FileHandle 0xBFC30C.
+[CLIENT_1] READ -> TTL expired -> Fetched Attributes (mtime=17001449). Cached locally.
+[CLIENT_1] READ -> 'v4: file MOI cung ten' (sau khi kiểm tra lại).
+
+===== 5. HDFS: DataNode_2 chết -> NameNode tự nhân bản lại cho đủ 2x =====
+    Chunk 109: DataNode_1, DataNode_2
+    Chunk 110: DataNode_1, DataNode_3
+[SYSTEM] DataNode_2 crashed (mất cả ổ đĩa, ngừng gửi heartbeat).
+[HDFS_MASTER] DataNode_2 failed (no heartbeat for 0.7s)! 1 chunks under-replicated.
+[HDFS_MASTER] Re-replicating Chunk 109: DataNode_1 -> DataNode_3 (2x restored).
+    Chunk 109: DataNode_1, DataNode_3
+    Chunk 110: DataNode_1, DataNode_3
+
+===== 6. HDFS: 1 replica bị hỏng dữ liệu -> CRC-32 phát hiện, đọc bản còn lại =====
+[SYSTEM] Làm hỏng 1 byte của Chunk 109 trên DataNode_1.
+[SERVER] GETATTR FileHandle 0x2860A0 from CLIENT_3 -> ESTALE (stale file handle).
+[CLIENT_3] GETATTR -> ESTALE: FileHandle 0x2860A0 hết hiệu lực. Bỏ cache, LOOKUP lại.
+[CLIENT_3] LOOKUP path='/docs/file.txt' -> Obtained FileHandle 0xBFC30C.
+[CLIENT_3] OPEN -> Fetched Attributes (mtime=17001449). Cached locally.
+[HDFS_MASTER] Checksum mismatch: Chunk 109 on DataNode_1 corrupted -> read from another replica and repaired.
+[CLIENT_3] READ -> 'v4: file MOI cung ten' (cache hit, TTL chưa hết, không gửi RPC nào).
+
+===== Tổng kết =====
+  PASS  LOOKUP cho cùng handle
+  PASS  Trong TTL: đọc bản cũ (điểm yếu của NFS)
+  PASS  Hết TTL: mtime khác -> tải lại bản mới
+  PASS  Trước khi CLOSE: client khác chưa thấy
+  PASS  Sau CLOSE + OPEN lại: thấy ngay
+  PASS  Handle cũ bị từ chối, LOOKUP lại ra handle mới
+  PASS  Mọi chunk lại đủ 2 bản, không còn ở DataNode_2
+  PASS  Đọc vẫn đúng dù 1 replica hỏng
+  Số RPC đã gửi: CLIENT_1 = 12, CLIENT_2 = 7, CLIENT_3 = 8

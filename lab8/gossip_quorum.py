@@ -9,17 +9,19 @@ Lab 8 - Distributed Gossip Protocol & Quorum Key-Value Store Simulator.
   3. Death Certificate (Tombstone): xóa = ghi một bản "DELETED" có version mới,
      để gossip lan việc xóa đi chứ không bị bản cũ "hồi sinh".
 
-- 5 replica S1..S5, mỗi replica là 1 TCP socket server (thread) trên localhost.
-- Bộ nhớ: key -> {value, version, writer, tombstone}
+- 5 replica S1..S5, mỗi replica là 1 process riêng chạy TCP socket server trên localhost.
+- Bộ nhớ: key -> {value, version, writer, is_tombstone}
 - Hai client ghi cùng lúc có thể ra cùng version -> so thêm "writer" (ID client) để phân thắng thua:
   bản mới hơn = (version, writer) lớn hơn. Nhờ vậy mọi replica chọn giống nhau và vẫn hội tụ.
 
 Chạy:  python gossip_quorum.py
 """
 import json
+import multiprocessing as mp
 import random
 import socket
 import socketserver
+import sys
 import threading
 import time
 
@@ -27,12 +29,10 @@ HOST = "127.0.0.1"
 BASE_PORT = 9500
 N = 5
 GOSSIP_INTERVAL = 2.0
-print_lock = threading.Lock()
 
 
 def say(text):
-    with print_lock:
-        print(text)
+    print(text + "\n", end="", flush=True)     # ghi 1 lần: log của nhiều process không bị trộn giữa dòng
 
 
 def rpc(port, msg):
@@ -49,7 +49,7 @@ def rank(entry):
 def show(entry):
     if entry is None:
         return "(không có)"
-    if entry["tombstone"]:
+    if entry["is_tombstone"]:
         return f"TOMBSTONE (Ver {entry['version']})"
     return f"{entry['value']!r} (Ver {entry['version']})"
 
@@ -58,7 +58,7 @@ class Replica:
     def __init__(self, idx):
         self.name = f"S{idx}"
         self.port = BASE_PORT + idx
-        self.store = {}               # key -> {"value", "version", "tombstone"}
+        self.store = {}               # key -> {"value", "version", "writer", "is_tombstone"}
         self.lock = threading.Lock()
         self.gossip_on = threading.Event()
 
@@ -74,6 +74,9 @@ class Replica:
                 return {"ack": True}
             if t == "HARD_DELETE":         # xóa thật (để so sánh với tombstone)
                 self.store.pop(msg["key"], None)
+                return {"ack": True}
+            if t == "SET_GOSSIP":           # demo bật / tắt gossip của replica này
+                (self.gossip_on.set if msg["on"] else self.gossip_on.clear)()
                 return {"ack": True}
             if t == "DUMP":
                 return {"store": dict(self.store)}
@@ -132,6 +135,15 @@ class Replica:
         threading.Thread(target=self.gossip_loop, args=(peers,), daemon=True).start()
 
 
+def run_replica(idx, ready):
+    """Thân của 1 process replica. Các Replica khác trong list chỉ dùng để lấy tên và port của peer."""
+    replicas = [Replica(i) for i in range(1, N + 1)]
+    me = replicas[idx - 1]
+    me.start([p for p in replicas if p is not me])
+    ready.set()
+    threading.Event().wait()
+
+
 class QuorumClient:
     """Client proxy: gửi đọc/ghi tới NR / NW replica."""
 
@@ -143,13 +155,15 @@ class QuorumClient:
         r2 = nw > N / 2
         say(f"[CLIENT] Quorum NR={nr}, NW={nw}: NR+NW={nr + nw} > {N}? {'PASS' if r1 else 'FAIL'} | "
             f"NW={nw} > {N / 2}? {'PASS' if r2 else 'FAIL'}")
+        if not (r1 and r2 and 1 <= nr <= N and 1 <= nw <= N):
+            raise ValueError(f"NR={nr}, NW={nw} vi phạm luật quorum Gifford (N={N})")
 
     def prepare(self, key, entry_value, tombstone, targets):
         """Bước 1 của ghi: hỏi version hiện tại trong quorum ghi -> version mới = lớn nhất + 1
         (NW > N/2 nên 2 quorum ghi luôn giao nhau -> luôn thấy version mới nhất)."""
         versions = [(rpc(r.port, {"type": "READ", "key": key})["entry"] or {"version": 0})["version"]
                     for r in targets]
-        return {"value": entry_value, "version": max(versions) + 1, "writer": self.id, "tombstone": tombstone}
+        return {"value": entry_value, "version": max(versions) + 1, "writer": self.id, "is_tombstone": tombstone}
 
     def commit(self, key, entry, targets):
         """Bước 2 của ghi: gửi bản ghi tới quorum."""
@@ -179,7 +193,7 @@ class QuorumClient:
         answers = [(r, rpc(r.port, {"type": "READ", "key": key})["entry"]) for r in targets]
         best = max((e for _, e in answers if e), key=rank, default=None)
         detail = ", ".join(f"{r.name}:{(e or {'version': 0})['version']}" for r, e in answers)
-        value = None if best is None or best["tombstone"] else best["value"]
+        value = None if best is None or best["is_tombstone"] else best["value"]
         say(f"[CLIENT] Read key={key!r} (NR={self.nr}) versions [{detail}] -> {value!r}")
         return value
 
@@ -202,16 +216,25 @@ def wait_converged(replicas, timeout=20):
 
 def set_gossip(replicas, on):
     for r in replicas:
-        (r.gossip_on.set if on else r.gossip_on.clear)()
+        rpc(r.port, {"type": "SET_GOSSIP", "on": on})
 
 
 def main():
+    sys.stdout.reconfigure(line_buffering=True)     # giữ đúng thứ tự dòng với log của process con
     random.seed(8)
-    replicas = [Replica(i) for i in range(1, N + 1)]
-    for r in replicas:
-        r.start([p for p in replicas if p is not r])
+    replicas = [Replica(i) for i in range(1, N + 1)]    # ở process chính chỉ dùng tên + port
+    ready = [mp.Event() for _ in replicas]
+    for i, event in enumerate(ready, 1):
+        mp.Process(target=run_replica, args=(i, event), daemon=True).start()
+    if not all(event.wait(20) for event in ready):
+        raise SystemExit("Replica không khởi động được")
     S1, S2, S3, S4, S5 = replicas
 
+    print("===== 0. Cấu hình NR / NW: sai luật thì bị từ chối =====")
+    try:
+        QuorumClient(replicas, nr=2, nw=2)
+    except ValueError as e:
+        say(f"[CLIENT] Từ chối: {e}")
     client = QuorumClient(replicas, nr=3, nw=3)
 
     print("\n===== 1. Ghi theo quorum (gossip đang TẮT) =====")

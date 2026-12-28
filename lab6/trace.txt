@@ -1,0 +1,39 @@
+===== 1. Kiểm tra bất đẳng thức quorum (N = 5) =====
+  NR=1 NW=5 -> ACCEPT | hợp lệ
+  NR=2 NW=4 -> ACCEPT | hợp lệ
+  NR=3 NW=3 -> ACCEPT | hợp lệ
+  NR=2 NW=2 -> REJECT | Luật 1: NR+NW = 4 <= N = 5; Luật 2: NW = 2 <= N/2 = 2.5
+  NR=2 NW=3 -> REJECT | Luật 1: NR+NW = 5 <= N = 5
+  NR=4 NW=2 -> REJECT | Luật 2: NW = 2 <= N/2 = 2.5
+  NR=5 NW=1 -> REJECT | Luật 2: NW = 1 <= N/2 = 2.5
+
+===== 2. Trace đọc / ghi, cấu hình cân bằng NR=3, NW=3 =====
+  WRITE x='v1' (Ver 1) -> bản sao [2, 1, 5]
+  WRITE x='v2' (Ver 2) -> bản sao [1, 4, 2]
+  READ  x <- bản sao [4, 5, 1] -> 'v2' (Ver 2)
+  READ  x <- bản sao [1, 4, 5] -> 'v2' (Ver 2)
+  READ  x <- bản sao [4, 5, 3] -> 'v2' (Ver 2)
+
+===== 3. Chi phí theo loại tải (số bản sao phải liên lạc cho 100 thao tác) =====
+  Cấu hình                    | read-heavy (90R/10W) | write-heavy (10R/90W) | đọc cũ
+  Đọc rẻ (ROWA)  NR=1 NW=5    |                  140 |                   460 | 0
+  Trung gian     NR=2 NW=4    |                  220 |                   380 | 0
+  Cân bằng       NR=3 NW=3    |                  300 |                   300 | 0
+  => Tải nhiều đọc: NR=1/NW=5 rẻ nhất. Tải nhiều ghi: NR=3/NW=3 rẻ nhất,
+     vì Luật 2 không cho NW nhỏ hơn 3 (NR=4/NW=2 và NR=5/NW=1 đã bị từ chối ở phần 1).
+
+===== 4. Chịu lỗi: tắt dần từng bản sao rồi thử đọc / ghi =====
+  NR=1 NW=5 | 0 chết: RW | 1 chết: R- | 2 chết: R- | 3 chết: R- | 4 chết: R- | đọc chịu 4, ghi chịu 0 lỗi
+  NR=2 NW=4 | 0 chết: RW | 1 chết: RW | 2 chết: R- | 3 chết: R- | 4 chết: -- | đọc chịu 3, ghi chịu 1 lỗi
+  NR=3 NW=3 | 0 chết: RW | 1 chết: RW | 2 chết: RW | 3 chết: -- | 4 chết: -- | đọc chịu 2, ghi chịu 2 lỗi
+
+===== 5. Hậu quả khi bỏ qua luật (enforce=False) =====
+  NR=2 NW=2 (sai Luật 1): 36/100 lần đọc ra dữ liệu CŨ
+  NR=4 NW=2 (sai Luật 2): bản sao 1,2 giữ 'A' Ver 1, bản sao 3,4 giữ 'B' Ver 1 -> trùng version, không biết bản nào mới
+
+===== Tổng kết =====
+  PASS  Validator nhận / từ chối đúng cấu hình
+  PASS  Đọc luôn thấy bản mới nhất
+  PASS  Tải đọc / ghi: chi phí đúng dự đoán, không đọc cũ
+  PASS  Chịu lỗi đúng N-NR (đọc) và N-NW (ghi)
+  PASS  Sai luật thì gặp lỗi thật

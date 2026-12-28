@@ -5,10 +5,10 @@
 2. Gossip Push-Pull Anti-Entropy mỗi 2 giây.
 3. Tombstone cho việc xóa.
 
-Dữ liệu lưu dạng `key -> {value, version, tombstone}`.
+Dữ liệu lưu dạng `key -> {value, version, writer, is_tombstone}`.
 
 **Cách làm:**
-- Mỗi replica là một TCP server (thread) ở port 9501–9505, cộng thêm một thread gossip.
+- Mỗi replica là một process riêng chạy TCP server ở port 9501–9505, cộng thêm một thread gossip.
 - **Ghi (NW=3):**
   1. Client hỏi version hiện tại trên NW replica.
   2. Version mới = lớn nhất + 1.
@@ -19,7 +19,7 @@ Dữ liệu lưu dạng `key -> {value, version, tombstone}`.
   1. Mỗi khoảng 2s, replica chọn ngẫu nhiên một peer.
   2. Replica gửi **toàn bộ** dữ liệu của mình (push) và nhận lại dữ liệu của peer (pull).
   3. Với từng key, bên nào có version lớn hơn thì thắng.
-- **Tombstone:** xóa = ghi `{value: None, version: v+1, tombstone: True}`. Bản xóa này có version cao hơn nên lan đi được bằng gossip giống một write bình thường.
+- **Tombstone:** xóa = ghi `{value: None, version: v+1, is_tombstone: True}`. Bản xóa này có version cao hơn nên lan đi được bằng gossip giống một write bình thường.
 
 **Kịch bản và kết quả:**
 1. Ghi `user1='Bob'` vào S1–S3 (lúc này gossip đang tắt), nên S4 và S5 còn cũ. Đọc từ **S3, S4, S5** vẫn ra `'Bob'`, vì quorum đọc chắc chắn chạm ít nhất một replica mới (ở đây là S3), đúng như luật `NR + NW > N`.
@@ -59,8 +59,8 @@ Dữ liệu lưu dạng `key -> {value, version, tombstone}`.
 
 | Tiêu chí | Ở đâu trong code |
 |---|---|
-| Quorum Gifford | `QuorumClient` (NR, NW là tham số), `rank` chọn version cao nhất. Cấu hình sai luật chỉ in `FAIL`, chưa bị chặn như ở Lab 6 |
+| Quorum Gifford | `QuorumClient` (NR, NW là tham số), `rank` chọn version cao nhất. Cấu hình sai luật bị từ chối bằng `ValueError` (phần 0 của demo) |
 | Gossip Push-Pull 2 s | `Replica.gossip_loop`, `merge` |
-| Tombstone | `QuorumClient.delete`, trường `tombstone` |
+| Tombstone | `QuorumClient.delete`, trường `is_tombstone` |
 
-**Mô hình chạy:** các bên là thread trong một chương trình, chỉ trao đổi dữ liệu qua socket. Không phải các process riêng của hệ điều hành.
+**Mô hình chạy:** 5 replica là 5 process riêng của hệ điều hành, chỉ trao đổi dữ liệu qua socket. Client và kịch bản demo chạy trong process chính.

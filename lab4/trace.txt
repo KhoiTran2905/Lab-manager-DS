@@ -1,0 +1,22 @@
+[SYSTEM] Hệ thống khởi động, leader = P5 | PID: P1=9168, P2=4872, P3=15880, P4=11676, P5=26680
+[SYSTEM] Active Leader P5 terminated.
+[P2] Timeout detected! Leader P5 không phản hồi. Initiating Election...
+[P2] Send ELECTION -> P3, P4, P5
+[P3] Recv ELECTION from P2 -> Reply OK
+[P4] Recv ELECTION from P2 -> Reply OK
+[P3] Send ELECTION -> P4, P5
+[P4] Send ELECTION -> P5
+[P4] Recv ELECTION from P3 -> Reply OK
+[P4] Timeout waiting for higher nodes -> NEW LEADER!
+[P4] Broadcast COORDINATOR to P1, P2, P3, P5
+[P1] Accept P4 as leader
+[P3] Accept P4 as leader
+[P2] Accept P4 as leader
+
+Kết quả:
+  P1: leader = P4
+  P2: leader = P4
+  P3: leader = P4
+  P4: leader = P4
+  P5: DEAD
+PASS  Mọi tiến trình còn sống đều công nhận P4

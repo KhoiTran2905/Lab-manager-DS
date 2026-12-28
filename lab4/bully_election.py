@@ -1,16 +1,18 @@
 """
 Lab 4 - Bầu chọn leader bằng thuật toán Bully.
 
-- 5 tiến trình P1..P5, mỗi tiến trình là 1 thread có UDP socket riêng (localhost).
+- 5 tiến trình P1..P5, mỗi tiến trình là 1 process riêng của hệ điều hành, có UDP socket riêng (localhost).
 - Leader gửi HEARTBEAT định kỳ. Nếu quá hạn không nghe thấy -> phát hiện leader chết.
 - Bully: gửi ELECTION cho các tiến trình có ID lớn hơn.
     + Nếu có ai trả OK -> chờ COORDINATOR.
     + Nếu không ai trả lời (timeout) -> tự làm leader, broadcast COORDINATOR.
-- Fault injection: tắt P5 (leader), sau đó hệ thống bầu ra P4.
+- Fault injection: kill process P5 (leader), sau đó hệ thống bầu ra P4.
 
 Chạy:  python bully_election.py
 """
+import multiprocessing as mp
 import socket
+import sys
 import threading
 import time
 
@@ -19,24 +21,21 @@ BASE_PORT = 9300
 HEARTBEAT = 0.3
 FAIL_TIMEOUT = 1.0
 OK_TIMEOUT = 0.5
-print_lock = threading.Lock()
 
 
 def log(text):
-    with print_lock:
-        print(text)
+    print(text + "\n", end="", flush=True)     # ghi 1 lần: log của nhiều process không bị trộn giữa dòng
 
 
 def port_of(pid):
     return BASE_PORT + pid
 
 
-class Process(threading.Thread):
-    def __init__(self, pid):
-        super().__init__(daemon=True)
+class Process:
+    def __init__(self, pid, fail_timeout):
         self.pid = pid
+        self.fail_timeout = fail_timeout
         self.leader = max(IDS)
-        self.alive = True
         self.last_heartbeat = time.time()
         self.got_ok = threading.Event()
         self.in_election = False
@@ -45,8 +44,7 @@ class Process(threading.Thread):
         self.sock.settimeout(0.1)
 
     def send(self, to, msg):
-        if self.alive:
-            self.sock.sendto(f"{msg}:{self.pid}".encode(), ("127.0.0.1", port_of(to)))
+        self.sock.sendto(f"{msg}:{self.pid}".encode(), ("127.0.0.1", port_of(to)))
 
     def start_election(self):
         if self.in_election:
@@ -70,6 +68,10 @@ class Process(threading.Thread):
     def on_message(self, kind, sender):
         if kind == "HEARTBEAT":
             self.last_heartbeat = time.time()
+            if sender > self.pid:
+                self.leader = sender        # lỡ mất gói COORDINATOR thì vẫn biết leader mới
+        elif kind == "STATUS":              # main hỏi leader hiện tại
+            self.send(sender, f"LEADER={self.leader}")
         elif kind == "ELECTION":
             log(f"[P{self.pid}] Recv ELECTION from P{sender} -> Reply OK")
             self.send(sender, "OK")
@@ -83,7 +85,7 @@ class Process(threading.Thread):
 
     def run(self):
         last_sent = 0
-        while self.alive:
+        while True:
             # leader gửi heartbeat
             if self.leader == self.pid and time.time() - last_sent > HEARTBEAT:
                 for p in IDS:
@@ -99,29 +101,53 @@ class Process(threading.Thread):
                 pass
             # phát hiện leader chết
             if (self.leader != self.pid and not self.in_election
-                    and time.time() - self.last_heartbeat > FAIL_TIMEOUT):
+                    and time.time() - self.last_heartbeat > self.fail_timeout):
                 log(f"[P{self.pid}] Timeout detected! Leader P{self.leader} không phản hồi. Initiating Election...")
                 threading.Thread(target=self.start_election, daemon=True).start()
                 self.last_heartbeat = time.time()
-        self.sock.close()
+
+
+def run_process(pid, fail_timeout):
+    Process(pid, fail_timeout).run()
+
+
+def ask_leader(pid):
+    """Hỏi process `pid` qua UDP xem nó đang công nhận ai. None = không trả lời (đã chết)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", port_of(0)))
+        s.settimeout(0.5)
+        try:
+            s.sendto(b"STATUS:0", ("127.0.0.1", port_of(pid)))
+            return int(s.recvfrom(1024)[0].decode().split(":")[0].split("=")[1])
+        except OSError:
+            return None
 
 
 if __name__ == "__main__":
-    procs = {pid: Process(pid) for pid in IDS}
-    for p in procs.values():
-        p.start()
-    log("[SYSTEM] Hệ thống khởi động, leader = P5")
-    time.sleep(1.5)
+    sys.stdout.reconfigure(line_buffering=True)     # giữ đúng thứ tự dòng với log của process con
+    # P2 có hạn chờ ngắn nhất nên phát hiện lỗi trước (giống trace mẫu);
+    # các tiến trình khác vẫn tự phát hiện nếu P2 không làm gì
+    procs = {pid: mp.Process(target=run_process, args=(pid, FAIL_TIMEOUT if pid == 2 else 2 * FAIL_TIMEOUT),
+                             daemon=True) for pid in IDS}
+    for pid in reversed(IDS):           # leader P5 lên trước để có heartbeat ngay
+        procs[pid].start()
+    for pid in IDS:
+        while ask_leader(pid) is None:  # chờ process khởi động xong
+            time.sleep(0.05)
+    log("[SYSTEM] Hệ thống khởi động, leader = P5 | PID: "
+        + ", ".join(f"P{pid}={p.pid}" for pid, p in procs.items()))
+    time.sleep(1)
 
+    procs[5].kill()
+    procs[5].join()
     log("[SYSTEM] Active Leader P5 terminated.")
-    procs[5].alive = False
-
-    # Cho P2 phát hiện lỗi trước (giống trace mẫu); các tiến trình khác vẫn tự phát hiện nếu cần
-    for pid in (1, 3, 4):
-        procs[pid].last_heartbeat = time.time() + 0.5
-    time.sleep(3)
+    time.sleep(3.5)
 
     print("\nKết quả:")
-    for pid, p in procs.items():
-        status = "DEAD" if not p.alive else f"leader = P{p.leader}"
-        print(f"  P{pid}: {status}")
+    leaders = {pid: ask_leader(pid) for pid in IDS}
+    for pid, leader in leaders.items():
+        print(f"  P{pid}: {'DEAD' if leader is None else f'leader = P{leader}'}")
+    ok = leaders == {1: 4, 2: 4, 3: 4, 4: 4, 5: None}
+    print(f"{'PASS' if ok else 'FAIL'}  Mọi tiến trình còn sống đều công nhận P4")
+    if not ok:
+        raise SystemExit(1)

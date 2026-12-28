@@ -1,7 +1,7 @@
 """
 Lab 9 - Secure RPC & KDC Authentication Proxy Simulator.
 
-Đề (Slide 39-40, Lect09): 3 tiến trình giao tiếp qua socket:
+Đề (Slide 39-40, Lect09): 3 process riêng của hệ điều hành, giao tiếp qua socket:
   KDC (cấp khóa phiên), Client (Alice), Resource Server (Bob).
   1. KDC: giao thức Needham-Schroeder (khóa đối xứng):
        (1) A -> KDC : A, B, R_A1
@@ -24,23 +24,22 @@ import base64
 import hashlib
 import hmac
 import json
+import multiprocessing as mp
 import os
 import secrets
 import socket
 import socketserver
-import threading
+import sys
 
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 HOST = "127.0.0.1"
 KDC_PORT, BOB_PORT = 9601, 9602
-print_lock = threading.Lock()
 
 
 def say(text):
-    with print_lock:
-        print(text)
+    print(text + "\n", end="", flush=True)     # ghi 1 lần: log của nhiều process không bị trộn giữa dòng
 
 
 # ---------------- Mật mã: AES-CBC + HMAC-SHA256 (encrypt-then-MAC) ----------------
@@ -83,7 +82,8 @@ def nonce():
 
 
 # ---------------- Mạng ----------------
-def serve(port, handler_fn):
+def serve(port, handler_fn, ready):
+    """Chạy mãi trong process gọi nó. `ready` báo cho process chính biết đã mở port."""
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):
             for line in self.rfile:          # 1 kết nối có thể gửi nhiều message
@@ -94,7 +94,8 @@ def serve(port, handler_fn):
     socketserver.ThreadingTCPServer.allow_reuse_address = True
     srv = socketserver.ThreadingTCPServer((HOST, port), Handler)
     srv.daemon_threads = True
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    ready.set()
+    srv.serve_forever()
 
 
 class Conn:
@@ -176,6 +177,14 @@ class Bob:
         return "unknown op"
 
 
+def run_kdc(keys, ready):
+    serve(KDC_PORT, KDC(keys).handle, ready)
+
+
+def run_bob(k_b, ready):            # Bob chỉ được đưa K_B, không biết K_A
+    serve(BOB_PORT, Bob(k_b).handle, ready)
+
+
 # ---------------- Client (Alice) ----------------
 class Alice:
     def __init__(self, k_a):
@@ -249,9 +258,16 @@ def tamper(packet):
 
 
 def main():
+    sys.stdout.reconfigure(line_buffering=True)     # giữ đúng thứ tự dòng với log của process con
     k_a, k_b = os.urandom(32), os.urandom(32)     # khóa dài hạn, đăng ký trước với KDC
-    serve(KDC_PORT, KDC({"Alice": k_a, "Server_Bob": k_b}).handle)
-    serve(BOB_PORT, Bob(k_b).handle)
+    ready = mp.Event(), mp.Event()
+    kdc = mp.Process(target=run_kdc, args=({"Alice": k_a, "Server_Bob": k_b}, ready[0]), daemon=True)
+    bob = mp.Process(target=run_bob, args=(k_b, ready[1]), daemon=True)
+    kdc.start()
+    bob.start()
+    if not all(event.wait(20) for event in ready):
+        raise SystemExit("KDC hoặc Bob không khởi động được")
+    say(f"[SYSTEM] 3 process: KDC pid={kdc.pid}, Server_Bob pid={bob.pid}, Client Alice pid={os.getpid()}")
 
     alice = Alice(k_a)
     print("===== 1. Xác thực qua KDC (Needham-Schroeder) =====")
@@ -259,26 +275,36 @@ def main():
 
     print("\n===== 2. Secure RPC (AES-CBC + HMAC-SHA256) =====")
     alice.rpc("Write", "Balance", 500)
-    alice.rpc("Read", "Balance")
+    normal = alice.rpc("Read", "Balance")
 
     print("\n===== 3. Tấn công REPLAY: gửi lại y nguyên gói đã nghe lén =====")
     alice.rpc("Write", "Balance", 600)
     say("[ATTACKER] Gửi lại y nguyên gói Write('Balance', 600) vừa bắt được...")
-    alice.send(alice.last_packet)
+    replayed = alice.send(alice.last_packet)
 
     print("\n===== 4. Tấn công SỬA GÓI TIN trên đường truyền =====")
     packet = alice.make_packet("Write", "Balance", 999)
     say("[ATTACKER] Chặn gói tin, lật 1 bit trong ciphertext rồi mới chuyển tiếp...")
-    alice.send(tamper(packet))
-    alice.rpc("Read", "Balance")
+    tampered = alice.send(tamper(packet))
+    after_tamper = alice.rpc("Read", "Balance")
 
     print("\n===== 5. Tấn công REPLAY RESPONSE: trả cho client một response cũ =====")
     old = alice.last_response                       # response hợp lệ của Read ở trên (Balance = 600)
     alice.rpc("Write", "Balance", 50)
     packet = alice.make_packet("Read", "Balance")
     say("[ATTACKER] Chặn response thật, phát lại response cũ (Balance = 600) cho client...")
-    alice.send(packet, forged_response=old)
-    alice.rpc("Read", "Balance")
+    forged = alice.send(packet, forged_response=old)
+    last = alice.rpc("Read", "Balance")
+
+    print("\n===== Tổng kết =====")
+    checks = [("RPC mã hóa chạy đúng", normal == 500),
+              ("Request bị phát lại -> từ chối", replayed is None),
+              ("Gói bị sửa -> từ chối, dữ liệu không đổi", tampered is None and after_tamper == 600),
+              ("Response cũ bị phát lại -> client bỏ qua", forged is None and last == 50)]
+    for name, good in checks:
+        print(f"  {'PASS' if good else 'FAIL'}  {name}")
+    if not all(good for _, good in checks):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

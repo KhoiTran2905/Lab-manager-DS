@@ -1,0 +1,65 @@
+[KEY_SERVER] LKH Binary Tree Initialized (N=8 Members, Height h=3).
+
+===== 0. Nhóm ban đầu: 7 thành viên (client_3 chưa vào, chỉ nghe lén kênh multicast) =====
+[KEY_SERVER] Thành viên theo lá: 7:client_1, 8:client_2, 9:client_4, 10:client_5, 11:client_6, 12:client_7, 13:client_8, 14:(trống)
+
+===== 1. Multicast M1 (trước khi client_3 vào nhóm) =====
+[CLIENT_1] Request PUBLISH at 09:00: 'M1: bao cao quy 1'
+[ABAC_ENGINE] Policy Evaluation PASSED (Role = 'Publisher', Action = 'publish', Time = 09:00) -> Multicast Delivered.
+[KEY_SERVER] Multicast Dispatch: AES-256-GCM Payload Encrypted under Root Key K_0 (v8).
+[CLIENT_1] Decrypted (K_0 v8): 'M1: bao cao quy 1'
+[CLIENT_3] CANNOT decrypt message from client_1 (không có K_0 v8).
+[CLIENT_5] Decrypted (K_0 v8): 'M1: bao cao quy 1'
+[CLIENT_7] Decrypted (K_0 v8): 'M1: bao cao quy 1'
+
+===== 2. JOIN: client_3 vào nhóm =====
+[CLIENT_3] Joining Group... LKH Rekey Sent: 3 Encrypted Blocks (h = log2 8 = 3).
+[CLIENT_1] Received Rekey Msg (JOIN client_3) -> Updated Path Keys [K_0] to Root Key K_0 v9.
+[CLIENT_5] Received Rekey Msg (JOIN client_3) -> Updated Path Keys [K_0] to Root Key K_0 v9.
+[CLIENT_7] Received Rekey Msg (JOIN client_3) -> Updated Path Keys [K_2, K_0] to Root Key K_0 v9.
+[CLIENT_3] Joined at leaf 14. Local keys: [K_0, K_2, K_6, K_14] (4 khóa = h + 1).
+[CLIENT_3] Thử giải mã M1 đã ghi lại từ trước: CANNOT decrypt message from client_1 (không có K_0 v8).
+[CLIENT_1] Request PUBLISH at 10:00: 'M2: chao mung client_3'
+[ABAC_ENGINE] Policy Evaluation PASSED (Role = 'Publisher', Action = 'publish', Time = 10:00) -> Multicast Delivered.
+[KEY_SERVER] Multicast Dispatch: AES-256-GCM Payload Encrypted under Root Key K_0 (v9).
+[CLIENT_1] Decrypted (K_0 v9): 'M2: chao mung client_3'
+[CLIENT_3] Decrypted (K_0 v9): 'M2: chao mung client_3'
+[CLIENT_5] Decrypted (K_0 v9): 'M2: chao mung client_3'
+[CLIENT_7] Decrypted (K_0 v9): 'M2: chao mung client_3'
+
+===== 3. LEAVE: client_7 rời nhóm (vẫn nghe lén kênh multicast) =====
+[CLIENT_7] Leaving Group... Executing Backward Secrecy Rekey.
+[KEY_SERVER] Generated 5 Rekey Blocks (<= d*h = 2*3 = 6; Flat Group Key cần 7 unicast). Revoked client_7.
+[CLIENT_1] Received Rekey Msg (LEAVE client_7) -> Updated Path Keys [K_0] to Root Key K_0 v10.
+[CLIENT_3] Received Rekey Msg (LEAVE client_7) -> Updated Path Keys [K_2, K_0] to Root Key K_0 v10.
+[CLIENT_5] Received Rekey Msg (LEAVE client_7) -> Updated Path Keys [K_0] to Root Key K_0 v10.
+[CLIENT_7] Received Rekey Msg (LEAVE client_7) -> KHÔNG mở được block nào (vẫn giữ K_0 v9 cũ).
+[CLIENT_1] Request PUBLISH at 11:00: 'M3: tin mat sau khi client_7 roi'
+[ABAC_ENGINE] Policy Evaluation PASSED (Role = 'Publisher', Action = 'publish', Time = 11:00) -> Multicast Delivered.
+[KEY_SERVER] Multicast Dispatch: AES-256-GCM Payload Encrypted under Root Key K_0 (v10).
+[CLIENT_1] Decrypted (K_0 v10): 'M3: tin mat sau khi client_7 roi'
+[CLIENT_3] Decrypted (K_0 v10): 'M3: tin mat sau khi client_7 roi'
+[CLIENT_5] Decrypted (K_0 v10): 'M3: tin mat sau khi client_7 roi'
+[CLIENT_7] CANNOT decrypt message from client_1 (không có K_0 v10).
+
+===== 4. ABAC Policy Engine =====
+[CLIENT_2] Request PUBLISH at 10:00: 'toi la Subscriber'
+[ABAC_ENGINE] Policy Evaluation DENIED (Subject.Role = 'Subscriber' != 'Publisher') -> Multicast Blocked.
+[CLIENT_1] Request PUBLISH at 23:30: 'gui luc nua dem'
+[ABAC_ENGINE] Policy Evaluation DENIED (Env.Time = 23:30 ngoài khung 08:00-18:00) -> Multicast Blocked.
+[CLIENT_7] Request PUBLISH at 10:00: 'toi da roi nhom'
+[ABAC_ENGINE] Policy Evaluation DENIED (client_7 không còn trong nhóm) -> Multicast Blocked.
+[CLIENT_1] Request PUBLISH at 17:59: 'M4: hop le'
+[ABAC_ENGINE] Policy Evaluation PASSED (Role = 'Publisher', Action = 'publish', Time = 17:59) -> Multicast Delivered.
+[KEY_SERVER] Multicast Dispatch: AES-256-GCM Payload Encrypted under Root Key K_0 (v10).
+[CLIENT_1] Decrypted (K_0 v10): 'M4: hop le'
+[CLIENT_2] Decrypted (K_0 v10): 'M4: hop le'
+[CLIENT_3] Decrypted (K_0 v10): 'M4: hop le'
+[CLIENT_5] Decrypted (K_0 v10): 'M4: hop le'
+[CLIENT_7] CANNOT decrypt message from client_1 (không có K_0 v10).
+
+===== Kiểm tra (Verification Checklist, slide 39) =====
+  Thành viên mới (client_3) KHÔNG đọc được tin cũ M1 : PASS
+  Thành viên đã rời (client_7) KHÔNG đọc được tin M3  : PASS
+  7 thành viên còn lại đọc được tin mới nhất M4       : PASS
+  Mỗi client giữ 4 khóa (h + 1 = 4); Join = 3 block, Leave = 5 block, Flat Group Key Leave = N - 1 = 7 unicast.

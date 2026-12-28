@@ -1,0 +1,48 @@
+
+===== 1. Read-Your-Writes (CÓ proxy kiểm tra) =====
+[CLIENT] Write profile_name = 'Alice' -> Sent to Server S1
+[S1] Write ACK | Client V_write updated to (1, 0, 0)
+[SYSTEM] Routing CLIENT Read(profile_name) to Server S2... S2 Clock = (0, 0, 0)
+[PROXY] Validation Failed! S2 Clock (0, 0, 0) < V_write (1, 0, 0) (Read-Your-Writes)
+[PROXY] Fetching missing write profile_name='Alice' (S1#1) from S1 -> Applying to S2...
+[S2] State Updated to (1, 0, 0)
+[S2] Read executed -> Returns 'Alice' | V_read = (1, 0, 0)
+[CLIENT] Read-Your-Writes Guarantee Preserved!
+
+===== 2. Monotonic Reads (CÓ proxy kiểm tra) =====
+[SYSTEM] Inbox: S1, S2 = '3 emails' | S3 = '5 emails' (chưa đồng bộ)
+[SYSTEM] Routing USER Read(inbox) to Server S3... S3 Clock = (1, 0, 1)
+[PROXY] Validation OK: (1, 0, 1) >= (0, 0, 0)
+[S3] Read executed -> Returns '5 emails' | V_read = (1, 0, 1)
+[SYSTEM] Routing USER Read(inbox) to Server S2... S2 Clock = (1, 0, 0)
+[PROXY] Validation Failed! S2 Clock (1, 0, 0) < V_read (1, 0, 1) (Monotonic Reads)
+[PROXY] Fetching missing write inbox='5 emails' (S3#1) from S3 -> Applying to S2...
+[S2] State Updated to (1, 0, 1)
+[S2] Read executed -> Returns '5 emails' | V_read = (1, 0, 1)
+[USER] Monotonic Reads Guarantee Preserved!
+
+===== 3. Hai server cùng ghi 1 key: thứ tự áp khác nhau vẫn ra cùng kết quả =====
+[SYSTEM] S1 ghi theme='dark' (nhãn 1, S1) || S2 ghi theme='light' (nhãn 1, S2)
+[S1] theme = 'light' | Clock = (1, 1, 0)
+[S2] theme = 'light' | Clock = (1, 1, 0)
+[S3] theme = 'light' | Clock = (1, 1, 0)
+[SYSTEM] 3 server hội tụ về cùng 1 giá trị (nhãn bằng nhau -> server ID lớn hơn thắng).
+[SYSTEM] S1 ghi tiếp theme='blue' (nhãn 2) -> S2 theme = 'blue'
+[SYSTEM] S1 nhận write S3#2 trước S3#1: note = None, đang chờ 1 write -> nhận nốt S3#1: note = 'b'
+
+############ So sánh: tắt proxy kiểm tra ############
+
+===== 1. Read-Your-Writes (KHÔNG có proxy kiểm tra) =====
+[CLIENT] Write profile_name = 'Alice' -> Sent to Server S1
+[S1] Write ACK | Client V_write updated to (1, 0, 0)
+[SYSTEM] Routing CLIENT Read(profile_name) to Server S2... S2 Clock = (0, 0, 0)
+[S2] Read executed -> Returns None | V_read = (0, 0, 0)
+[CLIENT] VI PHẠM: không thấy dữ liệu mình vừa ghi!
+
+===== 2. Monotonic Reads (KHÔNG có proxy kiểm tra) =====
+[SYSTEM] Inbox: S1, S2 = '3 emails' | S3 = '5 emails' (chưa đồng bộ)
+[SYSTEM] Routing USER Read(inbox) to Server S3... S3 Clock = (1, 0, 1)
+[S3] Read executed -> Returns '5 emails' | V_read = (1, 0, 1)
+[SYSTEM] Routing USER Read(inbox) to Server S2... S2 Clock = (1, 0, 0)
+[S2] Read executed -> Returns '3 emails' | V_read = (1, 0, 1)
+[USER] VI PHẠM: email vừa thấy đã biến mất!
