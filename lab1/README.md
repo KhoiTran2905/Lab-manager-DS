@@ -1,10 +1,37 @@
-# Lab 1 – Architecting Latency Hiding
+# Lab 1 - Architecting Latency Hiding
 
-Đề (slide cuối Lect01): xây form đăng ký, so sánh kiểm tra dữ liệu ở server và ở client (JavaScript) để che giấu độ trễ WAN.
+## (A) Thông tin chung
 
-## Chạy
+| | |
+|---|---|
+| **Trường** | Khoa Công nghệ Thông tin 2, Học viện Công nghệ Bưu chính Viễn thông - Phân viện Thành phố Hồ Chí Minh |
+| **Học phần** | INT1405 - Hệ thống Phân tán |
+| **Sinh viên** | Trần Minh Khôi |
+| **Mã sinh viên** | N23DCCN168 |
+| **Email trường cấp** | n23dccn168@student.ptithcm.edu.vn |
+
+## (B) Mô tả bài tập
+
+**Thuộc chương:** Lecture 01 - Overview of Distributed Systems ([slide 21](Lect01_Overview.pdf))
+
+### Đề bài
+
+**Practical Lab: Architecting Latency Hiding**
+
+**The Mission:** Design and implement a client-server split layout to intentionally hide WAN latency, sustaining The Illusion of One.
+
+- **Task 1** (Traditional Network - High Latency): Build a server-side registration form. Observe the round-trip latency penalty upon submitting faulty data.
+- **Task 2** (Latency Hiding - Local Validation): Ship code to the client (JavaScript) to validate data formatting locally before transmission.
+- **Task 3**: Measure and map the performance delta. Document which of Peter Deutsch's 8 False Assumptions your local validation mitigates.
+
+## Cài đặt và chạy
+
+Cần Node.js 18 trở lên.
 
 ```
+git clone https://github.com/KhoiTran2905/Lab-manager-DS.git
+cd Lab-manager-DS
+cd lab1
 npm install
 npm start                   # = node server.js, mặc định giả lập trễ 300ms (đổi: LATENCY_MS=800 node server.js)
 npm run measure             # (terminal khác) đo chênh lệch
@@ -18,6 +45,24 @@ Mở http://localhost:3000.
 - `public/rules.js`: luật kiểm tra **dùng chung** cho trình duyệt, server và `measure.js`,
   nên dữ liệu nào client cho qua thì server cũng chấp nhận (không mất thêm một vòng mạng vì hai bên lệch luật).
 - **Task 3** – `measure.js`: đo thời gian phản hồi khi gửi dữ liệu sai.
+
+## Ảnh chụp màn hình
+
+Kiểm tra ở client: báo lỗi ngay, không gửi request.
+
+![Lỗi do client báo](screenshots/form-client.png)
+
+Kiểm tra ở server: gửi thẳng form sai, bỏ qua JavaScript; server trả 400 kèm lỗi sau một vòng mạng.
+
+![Lỗi do server báo](screenshots/form-server.png)
+
+Dữ liệu hợp lệ:
+
+![Đăng ký thành công](screenshots/form-ok.png)
+
+Kết quả đo (`npm run measure`):
+
+![Kết quả đo](screenshots/measure.png)
 
 ## Kiến trúc
 
