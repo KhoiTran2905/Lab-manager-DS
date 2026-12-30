@@ -75,7 +75,7 @@ Kết quả đo (`npm run measure`):
 |   | submit                        |                        | GET /rules.js  file tĩnh          |
 |   v                               |                        |                                   |
 | validate.js --> rules.js          |                        | POST /register                    |
-|   | sai: hiện lỗi ngay (~0,03 ms) |                        |   --> rules.js (kiểm tra LẠI)     |
+|   | sai: hiện lỗi ngay (<0,1 ms)  |                        |   --> rules.js (kiểm tra LẠI)     |
 |   |      KHÔNG gửi request        |                        |        | sai: 400 + trang báo lỗi |
 |   | đúng -------------------------|---- POST /register --->|        | đúng: 200 thành công     |
 +-----------------------------------+                        +-----------------------------------+
@@ -97,7 +97,7 @@ Kết quả đo (`npm run measure`):
 | Cách kiểm tra | Thời gian phản hồi |
 |---|---|
 | Server-side | ~325–360 ms (trễ mạng + xử lý) |
-| Client-side | ~0.03–0.05 ms |
+| Client-side | ~0.03–0.1 ms |
 
 ## Các "8 False Assumptions" (Peter Deutsch) được giảm nhẹ
 
