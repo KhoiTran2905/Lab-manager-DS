@@ -12,6 +12,8 @@
 
 ## (B) Mô tả bài tập
 
+**Nhóm:** Nhóm 2 - Bài tập Giữa kỳ (Group 2 - Midterm Exam Labs)
+
 **Thuộc chương:** Lecture 05 - Transactions and Fault Tolerance ([slide 53-54](Lect05_transactions_and_fault_tolerance.pdf))
 
 ### Đề bài
@@ -45,7 +47,7 @@ Cần Python 3 (đã chạy với Python 3.12 trên Windows 11). Không cần th
 
 ```
 git clone https://github.com/KhoiTran2905/Lab-manager-DS.git
-cd Lab-manager-DS
+cd Lab-manager-DS/Nhom2_GiuaKy
 python lab5/two_phase_commit.py
 ```
 

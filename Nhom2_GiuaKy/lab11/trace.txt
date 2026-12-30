@@ -1,0 +1,78 @@
+===== 1. Bộ lọc JWT =====
+[HTTP GET /api/v1/orders] -> 401 UNAUTHORIZED | Thiếu header Authorization: Bearer <token>
+   client: 401 | Thiếu header Authorization: Bearer <token>
+[HTTP POST /api/v1/auth/login] -> 200 OK | Issued JWT for alice (role=customer)
+[HTTP POST /api/v1/auth/login] -> 401 UNAUTHORIZED | Sai tên đăng nhập hoặc mật khẩu
+   client: 401 | Sai tên đăng nhập hoặc mật khẩu
+[HTTP GET /api/v1/orders] -> 401 UNAUTHORIZED | JWT không hợp lệ: chữ ký không hợp lệ
+   client: 401 | JWT không hợp lệ: chữ ký không hợp lệ
+[HTTP GET /api/v1/orders] -> 401 UNAUTHORIZED | JWT không hợp lệ: token đã hết hạn
+   client: 401 | JWT không hợp lệ: token đã hết hạn
+
+===== 2. POST tạo đơn: 400 và 201 =====
+[HTTP POST /api/v1/orders] -> 400 BAD REQUEST | JWT Validated (alice/customer) | 'quantity' phải là số nguyên >= 1
+   client: 400 | 'quantity' phải là số nguyên >= 1
+[HTTP POST /api/v1/orders] -> 201 CREATED | JWT Validated (alice/customer) | Order 102 created (state CREATED).
+   client: 201 | order 102 CREATED item='Laptop' x2 | _links: ['cancel', 'collection', 'delete', 'pay', 'self', 'update']
+   client: header Location = /api/v1/orders/102
+
+===== 3. GET + PUT (idempotent) =====
+[HTTP GET /api/v1/orders/102] -> 200 OK | JWT Validated (alice/customer) | Payload + HATEOAS _links returned.
+   client: 200 | order 102 CREATED item='Laptop' x2 | _links: ['cancel', 'collection', 'delete', 'pay', 'self', 'update']
+[HTTP PUT /api/v1/orders/102] -> 200 OK | JWT Validated (alice/customer) | Order replaced.
+   client: 200 | order 102 CREATED item='Laptop' x3 | _links: ['cancel', 'collection', 'delete', 'pay', 'self', 'update']
+[HTTP PUT /api/v1/orders/102] -> 200 OK | JWT Validated (alice/customer) | Order replaced.
+   client: 200 | order 102 CREATED item='Laptop' x3 | _links: ['cancel', 'collection', 'delete', 'pay', 'self', 'update']
+[HTTP GET /api/v1/orders/999] -> 404 NOT FOUND | JWT Validated (alice/customer) | Không có order 999
+   client: 404 | Không có order 999
+
+===== 4. HATEOAS: đi theo _links.pay rồi thử xóa đơn đã thanh toán =====
+[HTTP POST /api/v1/orders/102/pay] -> 200 OK | JWT Validated (alice/customer) | State Updated to PAID.
+   client: 200 | order 102 PAID item='Laptop' x3 | _links: ['collection', 'self', 'ship']
+[HTTP DELETE /api/v1/orders/102] -> 409 CONFLICT | JWT Validated (alice/customer) | Cannot delete paid order.
+   client: 409 | Cannot delete paid order.
+[HTTP POST /api/v1/orders/102/pay] -> 409 CONFLICT | JWT Validated (alice/customer) | Cannot pay order in state PAID (cần CREATED).
+   client: 409 | Cannot pay order in state PAID (cần CREATED).
+
+===== 5. Ship: role lấy từ JWT (403 với customer, 200 với staff) =====
+[HTTP POST /api/v1/orders/102/ship] -> 403 FORBIDDEN | JWT Validated (alice/customer) | Chỉ role 'staff' được ship đơn hàng
+   client: 403 | Chỉ role 'staff' được ship đơn hàng
+[HTTP POST /api/v1/auth/login] -> 200 OK | Issued JWT for staff (role=staff)
+[HTTP POST /api/v1/orders/102/ship] -> 200 OK | JWT Validated (staff/staff) | State Updated to SHIPPED.
+   client: 200 | order 102 SHIPPED item='Laptop' x3 | _links: ['collection', 'self']
+
+===== 6. Cancel rồi DELETE (idempotent) =====
+[HTTP GET /api/v1/orders/101] -> 200 OK | JWT Validated (alice/customer) | Payload + HATEOAS _links returned.
+   client: 200 | order 101 CREATED item='Keyboard' x1 | _links: ['cancel', 'collection', 'delete', 'pay', 'self', 'update']
+[HTTP POST /api/v1/orders/101/cancel] -> 200 OK | JWT Validated (alice/customer) | State Updated to CANCELLED.
+   client: 200 | order 101 CANCELLED item='Keyboard' x1 | _links: ['collection', 'delete', 'self']
+[HTTP DELETE /api/v1/orders/101] -> 204 NO CONTENT | JWT Validated (alice/customer) | Order deleted.
+   client: 204
+[HTTP DELETE /api/v1/orders/101] -> 404 NOT FOUND | JWT Validated (alice/customer) | Không có order 101
+   client: 404 | Không có order 101
+[HTTP GET /api/v1/orders] -> 200 OK | JWT Validated (alice/customer) | 1 orders + HATEOAS _links returned.
+   client: 200 | còn 1 đơn: [(102, 'SHIPPED')]
+
+===== 7. Hợp đồng OpenAPI =====
+[HTTP GET /api/v1/openapi.yaml] -> 200 OK | OpenAPI 3.0 contract returned.
+   client: 200 | openapi: 3.0.3 | 354 dòng YAML
+
+===== Tổng kết status code =====
+  PASS  Không có token             -> 401 (mong đợi 401)
+  PASS  Sai mật khẩu               -> 401 (mong đợi 401)
+  PASS  Token bị sửa payload       -> 401 (mong đợi 401)
+  PASS  Token hết hạn              -> 401 (mong đợi 401)
+  PASS  POST body sai              -> 400 (mong đợi 400)
+  PASS  POST tạo đơn               -> 201 (mong đợi 201)
+  PASS  GET đơn hàng               -> 200 (mong đợi 200)
+  PASS  PUT thay đơn hàng          -> 200 (mong đợi 200)
+  PASS  GET đơn không tồn tại      -> 404 (mong đợi 404)
+  PASS  Pay                        -> 200 (mong đợi 200)
+  PASS  DELETE đơn PAID            -> 409 (mong đợi 409)
+  PASS  Pay lần 2                  -> 409 (mong đợi 409)
+  PASS  Ship bằng customer         -> 403 (mong đợi 403)
+  PASS  Ship bằng staff            -> 200 (mong đợi 200)
+  PASS  Cancel                     -> 200 (mong đợi 200)
+  PASS  DELETE đơn CANCELLED       -> 204 (mong đợi 204)
+  PASS  DELETE lần 2               -> 404 (mong đợi 404)
+  PASS  GET openapi.yaml           -> 200 (mong đợi 200)

@@ -12,6 +12,8 @@
 
 ## (B) Mô tả bài tập
 
+**Nhóm:** Nhóm 2 - Bài tập Giữa kỳ (Group 2 - Midterm Exam Labs)
+
 **Thuộc chương:** Lecture 04 - Processes and Coordination ([slide 36-37](Lect04_processes_and_coordination.pdf))
 
 ### Đề bài
@@ -37,7 +39,7 @@ Cần Python 3 (đã chạy với Python 3.12 trên Windows 11). Không cần th
 
 ```
 git clone https://github.com/KhoiTran2905/Lab-manager-DS.git
-cd Lab-manager-DS
+cd Lab-manager-DS/Nhom2_GiuaKy
 python lab4/bully_election.py
 ```
 

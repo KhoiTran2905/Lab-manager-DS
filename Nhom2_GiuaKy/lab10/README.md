@@ -12,6 +12,8 @@
 
 ## (B) Mô tả bài tập
 
+**Nhóm:** Nhóm 2 - Bài tập Giữa kỳ (Group 2 - Midterm Exam Labs)
+
 **Thuộc chương:** Lecture 10 - Security Mechanisms ([Slide 36-40](lect10_security_mechanisms.pdf))
 
 ### Đề bài
@@ -60,7 +62,7 @@ Cần Python 3 (đã chạy với Python 3.12 trên Windows 11).
 
 ```
 git clone https://github.com/KhoiTran2905/Lab-manager-DS.git
-cd Lab-manager-DS
+cd Lab-manager-DS/Nhom2_GiuaKy
 pip install cryptography
 python lab10/secure_group.py
 ```

@@ -12,6 +12,8 @@
 
 ## (B) Mô tả bài tập
 
+**Nhóm:** Nhóm 1 - Bài tập Chuyên cần (Group 1 - Attendance Labs)
+
 **Thuộc chương:** Lecture 12 - Distributed File Systems ([Slide 38-39](Lect12_distributed_file_systems.pdf))
 
 ### Đề bài
@@ -37,7 +39,7 @@ Cần Python 3 (đã chạy với Python 3.12 trên Windows 11). Không cần th
 
 ```
 git clone https://github.com/KhoiTran2905/Lab-manager-DS.git
-cd Lab-manager-DS
+cd Lab-manager-DS/Nhom1_ChuyenCan
 python lab12/dfs_simulator.py
 ```
 

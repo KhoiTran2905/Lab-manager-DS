@@ -12,6 +12,8 @@
 
 ## (B) Mô tả bài tập
 
+**Nhóm:** Nhóm 1 - Bài tập Chuyên cần (Group 1 - Attendance Labs)
+
 **Thuộc chương:** Lecture 01 - Overview of Distributed Systems ([slide 21](Lect01_Overview.pdf))
 
 ### Đề bài
@@ -30,7 +32,7 @@ Cần Node.js 18 trở lên.
 
 ```
 git clone https://github.com/KhoiTran2905/Lab-manager-DS.git
-cd Lab-manager-DS
+cd Lab-manager-DS/Nhom1_ChuyenCan
 cd lab1
 npm install
 npm start                   # = node server.js, mặc định giả lập trễ 300ms (đổi: LATENCY_MS=800 node server.js)
